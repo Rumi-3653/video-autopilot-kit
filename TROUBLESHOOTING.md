@@ -81,4 +81,6 @@ cut_video_segments("visual.mp4", "visual_cut.mp4", cuts)   # select+setpts
 - **播放速度怪 / 畫面卡格** → 素材 fps 跟 timeline 不符。先 `from silent_vlog_maker import batch_normalize_broll_folder; batch_normalize_broll_folder(folder)`（對齊 30fps + 去音）。
 - **匯出後字幕時間軸對不上 player 顯示** → 用 `reencode_player_safe()`（player-friendly profile）。
 - **CapCut 自動化沒反應** → 確認 AI 助手的 **Computer Use 有開**（CapCut 沒 API，靠 AI 操作 GUI）。見 README「需求」。
+- **Computer Use 截圖裡 CapCut 視窗被遮罩（一片實心色塊）** → CapCut 的啟動器是 `Apps\capcut.exe`，但**實際持有視窗的是版本化路徑的行程**（如 `Apps\8.9.1.3802\capcut.exe`）。AI 助手用「CapCut」名字要權限只授權到啟動器，視窗照樣被遮 → 要**再用確切行程名 `capcut.exe` 補授權一次**才看得到、點得到。（M104，2026-07-06 首次 Computer Use 實測踩到）
+- **CapCut 自動更新後 D:\ junction 還在嗎？** → 在。實測 8.7 → 8.9.1 自動更新後，`User Data\Projects` 的 junction 不受影響，草稿照樣落在 D:\CapCut；`paths.py` 自動偵測 + `draft_io.load_draft()` 直接可用（M104 同場驗證：真實草稿 83 段 video + 8 effect 正常解析）。
 - **`import` 就報錯** → 確認用的是 v0.2.2+（早期版本在淺 checkout 會 IndexError）。
