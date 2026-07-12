@@ -1,10 +1,16 @@
 # 🎬 video-autopilot-kit
 
 > 一套**框架式**的 YouTube / 短影音自動化工具 + 方法論模板。
-> 給你 CapCut 自動化 + ffmpeg pipeline 的程式碼，加上一份「問卷」——
+> 給你純程式 ffmpeg pipeline + CapCut 自動化的程式碼，加上一份「問卷」——
 > 你回答關於**你自己頻道**的問題，它就變成屬於你的系統。
 >
 > ⚠️ **不含任何原作者的私人數據** —— voice / 策略 / 社群數字全部是**空白模板**，你填你的。
+
+## 🧭 我該走哪條路？（3 秒決策樹）
+
+- **用 Mac / Linux？** → **Path 1 Programmatic**（純程式，跨平台，不碰 CapCut）
+- **要 CapCut 的特效 / 花字 / 雲端模板？** → **Path 2 CapCut-assisted**（Windows 優先；**版本敏感**，先看 [TROUBLESHOOTING](TROUBLESHOOTING.md) 的版本相容矩陣）
+- **只想全自動、不想開任何 GUI？** → **Path 1 Programmatic**
 
 ## ▶️ 60 秒看它跑（不用 CapCut、不用真素材）
 
@@ -23,38 +29,54 @@ python examples/02_caption_broll_match.py # 零設定：b-roll 用內容命名�
 要嘛太通用沒有方法論。這個 kit 給你**骨架**（經實戰的結構），
 `SETUP.md` 一區一區**問你問題**，用你的答案填滿它 —— 這樣它才真的是**你的**系統。
 
-## 內容
+## 內容 —— 兩條 first-class path
 
-| 資料夾 | 是什麼 |
-|---|---|
-| ⭐ `src/capcut_helpers/` | **主力剪輯路徑** —— CapCut Desktop 自動化（草稿 I/O / 4-level 靜音 / 花字 / post-export ffmpeg / AI 字幕校正 / b-roll 占比+對位 audit / **交付前 QA `delivery_qa`：頻閃·死空檔·圖片排版·chrome 自檢 M91-M95**）。**靠 AI 助手 + Computer Use 操作 CapCut 視窗**（見下方需求）|
-| `src/silent_vlog_maker/` | **次要路徑（非主力）** —— 純 ffmpeg pipeline，**只給「無口播的靜音 vlog」+ CapCut 匯出後的後製**用（內容路由 / 素材正規化 / 字幕燒錄）。平常剪輯請用 CapCut |
-| `knowledge/` | **影片製作知識庫** —— M1-M103 避坑大全 + 演算法 + SOP + 剪輯心法 |
-| ▶️ `examples/` | **自包含可跑 demo** —— ffmpeg 合成素材，60 秒看 pipeline 真的動（不用 CapCut/真素材）|
-| ⭐ `SETUP.md` | **從這開始** —— 回答問題讓系統變成你的 |
-| `templates/` | voice / 品牌 / 演算法 / 社群 的**空白填寫**模板 |
-| `config.example.py` | 路徑設定範例（複製成 `config.py` 填你的，**範例不含任何帳號名**）|
+這個 kit 有**兩條同等地位的路**，不是「主力 vs 次要」：
+
+| 路徑 | 模組 | 是什麼 | 平台 |
+|---|---|---|---|
+| ⭐ **Path 1 — Programmatic**（推薦採用者預設） | `src/longform_maker/` | **教學長片模組** —— `fx_lib` premium 動態引擎（亞像素 Ken Burns / 雙層 bloom / light sweep / easing / 合成 SFX）、`word_captions` 字級時間字幕（M105）、`screen_clean` 螢幕錄影機械化清理（M104）。參數真值 → `knowledge/premium-motion-fx.md` | Win / Mac / Linux |
+| ⭐ **Path 1 — Programmatic** | `src/silent_vlog_maker/` | **純 ffmpeg pipeline** —— 直式 Shorts（多色字幕 / BGM 高光起點 / 正規化）、靜音 vlog、素材清理 | Win / Mac / Linux |
+| ⭐ **Path 1 — Programmatic** | `src/capcut_helpers/` 的 **QA gates** | **交付前機械化 QA**（`delivery_qa`：頻閃·死空檔·caption-sync·全幀掃描 M91-M95 / `broll_audit` 占比 / `caption_broll_matcher` 對位）—— 純 ffmpeg/Python，**不需要 CapCut**，兩條 path 的成品都該過這關 | Win / Mac / Linux |
+| **Path 2 — CapCut-assisted**（作者本人主用） | `src/capcut_helpers/` 其餘 | **CapCut Desktop 自動化** —— 草稿 JSON 直改（draft I/O / 4-level 靜音 / 花字 / AI 字幕校正）+ **AI 助手 + Computer Use 操作 CapCut 視窗**（套模板 / 匯出）。**版本敏感** → [TROUBLESHOOTING](TROUBLESHOOTING.md) | Windows-first |
+| 共用 | `knowledge/` | **影片製作知識庫** —— M1-M106 避坑大全 + 演算法 + SOP + 剪輯心法 | — |
+| 共用 | ▶️ `examples/` | **自包含可跑 demo** —— ffmpeg 合成素材，60 秒看 pipeline 真的動（不用 CapCut/真素材）| — |
+| 共用 | ⭐ `SETUP.md` | **從這開始** —— 回答問題讓系統變成你的 | — |
+| 共用 | `templates/` | voice / 品牌 / 演算法 / 社群 的**空白填寫**模板 | — |
+| 共用 | `config.example.py` | 路徑設定範例（複製成 `config.py` 填你的，**範例不含任何帳號名**）| — |
+
+> **誠實聲明**：原作者的私人流程以 **Path 2（CapCut）** 為主 —— 但那是因為他的素材、模板、肌肉記憶都在 CapCut 上。
+> 開源採用者**多數應該從 Path 1 開始**：跨平台、無 CapCut 依賴、不吃 CapCut 版本變動、全程可重現。
+> 需要 CapCut 的花字/雲端模板時再上 Path 2。
+
+### Platform support
+
+| 模組 | Windows | macOS |
+|---|---|---|
+| Programmatic（`longform_maker` / `silent_vlog_maker` / QA gates） | ✅ | ✅（路徑/字型由 `src/platform_compat.py` 探測；Linux 同） |
+| CapCut 草稿 JSON 直改（`capcut_helpers` draft I/O） | ✅ 本機親測 | ⚠️ 路徑已支援（`CAPCUT_USER_DATA` env override + `detect_draft_format()`），自動化未在 Mac 實測 |
+| Computer Use GUI 自動化（套模板 / 匯出） | ✅ | ❌（CapCut Mac 無 AppleScript dictionary；見 [TROUBLESHOOTING](TROUBLESHOOTING.md) 的 Mac 節） |
 
 ## 🚀 快速開始
 
 1. 讀 **`SETUP.md`** → 照問題把 `templates/*.template.md` 填成 `profiles/*.md`
    （或把整個 repo 丟給 Claude / ChatGPT，說「照 SETUP.md 問我問題，幫我生成 profiles/」）
-2. `cp config.example.py config.py` → 填你的 CapCut / 素材 / 匯出路徑
-3. **裝好 CapCut Desktop + 開啟 AI 助手的 Computer Use** —— 主力剪輯是 AI 實際操作 CapCut 視窗，**沒開 Computer Use 跑不了**（見下方需求）
+2. `cp config.example.py config.py` → 填你的素材 / 匯出路徑（走 Path 2 才需要 CapCut 路徑）
+3. 選路：**Path 1** 裝好 Python + ffmpeg 就能跑；**Path 2** 額外裝 CapCut Desktop + 開啟 AI 助手的 Computer Use（見下方需求）
 4. 開始用 `src/` 的工具
 
 ## 需求
 
-> ⚠️ **這套系統的主力是 CapCut，不是 ffmpeg。** CapCut 沒有公開 API，自動化是靠 **AI 助手透過 Computer Use 實際操作 CapCut 的視窗**（點按鈕、套模板、匯出）。ffmpeg 只負責「匯出後的後製」與「純靜音 vlog」。
-
-**主力路徑（CapCut —— 平常都用這條）**
-- **CapCut Desktop**（有 Pro 更好）—— 主要剪輯 / 套字幕 / 套模板都在這
-- **AI 助手 + Computer Use**（Claude Desktop / Claude Code 等）—— ⚠️ **必需**。CapCut 自動化 = AI 透過 Computer Use 操作 GUI；**沒開 Computer Use，`capcut_helpers` 的自動化無法驅動 CapCut**
+**Path 1 — Programmatic（推薦採用者預設；Win / Mac / Linux）**
 - Python 3.9+
-- `ffmpeg` / `ffprobe`（在 PATH 上）—— CapCut 匯出後的後製：BGM loop / 修剪到人聲尾 / player-safe 重編
+- `ffmpeg` / `ffprobe`（在 PATH 上）
+- **不需要 CapCut、不需要 Computer Use** —— 整條 pipeline 都是可重現的程式碼
+- Mac/Linux：系統路徑與 CJK 字型由 `src/platform_compat.py` 自動探測（不要 hardcode 系統字型路徑）
 
-**次要路徑（純 ffmpeg —— 只做無口播靜音 vlog 才需要）**
-- 只有要做「沒有口播的靜音 vlog」時才用 `silent_vlog_maker`。**這條不是主力**，一般影片請走 CapCut。
+**Path 2 — CapCut-assisted（作者本人主用；Windows-first、版本敏感）**
+- **CapCut Desktop 國際版**（有 Pro 更好）—— 剪輯 / 套字幕 / 套模板在這。⚠️ **版本敏感**：草稿 JSON 直改對版本有相容矩陣（剪映 CN 6.0+ 已加密不可直改）—— 動手前先讀 [TROUBLESHOOTING](TROUBLESHOOTING.md)，並用 `detect_draft_format()` 驗明文
+- **AI 助手 + Computer Use**（Claude Desktop / Claude Code 等）—— GUI 自動化（套雲端模板 / 匯出）必需；**Mac 上沒有可用的等效機制**（見 TROUBLESHOOTING 的 Mac 節）
+- Python 3.9+ 與 `ffmpeg` / `ffprobe` —— 匯出後的後製：BGM loop / 修剪到人聲尾 / player-safe 重編
 
 *(選用)* AI 助手（Claude / ChatGPT）也能照 `SETUP.md` 自動把你的答案生成 profiles。
 
