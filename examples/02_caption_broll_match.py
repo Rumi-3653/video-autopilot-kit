@@ -23,6 +23,11 @@ sys.path.insert(0, os.path.join(HERE, "..", "src", "capcut_helpers"))
 
 import caption_broll_matcher as cbm  # noqa: E402
 
+try:  # cp950 終端印 ↔ 等符號不炸（M102 家族）
+    sys.stdout.reconfigure(errors="replace")
+except Exception:  # noqa: BLE001
+    pass
+
 S = 1_000_000  # microseconds per second helper
 
 

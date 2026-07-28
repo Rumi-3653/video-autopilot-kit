@@ -57,6 +57,10 @@ CORE_FILES = [
 
 
 def main() -> int:
+    try:  # cp950 終端印子行程 tail（可能含 U+FFFD）不炸（M102 家族）
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
     args = ap.parse_args()
@@ -71,8 +75,12 @@ def main() -> int:
             print("[SKIP ] %-16s (slow)" % label)
             continue
         try:
+            # 子行程 stdout 走 pipe 時 Windows 預設 cp950，強制 UTF-8
+            # 讓下面 encoding="utf-8" 的解碼對得上（否則中文 tail 全變 U+FFFD）
+            env = {**os.environ, "PYTHONUTF8": "1"}
             r = subprocess.run(argv, cwd=cwd, capture_output=True,
-                               encoding="utf-8", errors="replace", timeout=420)
+                               encoding="utf-8", errors="replace", timeout=420,
+                               env=env)
             out = (r.stdout or "") + (r.stderr or "")
             tail = out.strip().splitlines()[-1] if out.strip() else "(no output)"
             ok = r.returncode == 0 and any(m in out for m in GREEN_MARKS)

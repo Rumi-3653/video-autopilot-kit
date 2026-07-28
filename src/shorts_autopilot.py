@@ -453,6 +453,10 @@ def _write_report(src_dir, spec, ready, qa, out, r):
 
 
 def main():
+    try:  # cp950 終端印到罕見符號不炸（_plan.py 的 what/caption 是自由文字）
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:  # noqa: BLE001
+        pass
     ap = argparse.ArgumentParser(description="direct-to-Shorts autopilot (scan -> fill -> build)")
     ap.add_argument("cmd", choices=["scan", "build"])
     ap.add_argument("folders", nargs="+", help="素材夾名（<inbox>/<N>/）")
