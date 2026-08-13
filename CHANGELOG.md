@@ -1,7 +1,385 @@
+## v0.17.0 (2026-08-13)
+
+### Cleanup-first architecture and honest measurement
+
+- Added a calibrated architecture gate with evaluator/config hashes, static import
+  cycles, repository layer rules, forbidden dependencies and parse-error evidence.
+- Split asset usage persistence and index migration beneath the registry, removed
+  the registry/catalog/memory cycle and kept legacy imports behind a compatibility facade.
+- Corrected project scoring to normalize against the current sum of possible points;
+  adding a gate can no longer create a false 100/100 result.
+- Made storage audit JSON machine-safe with one parseable document and preserved
+  human display size as data.
+- Added Cleanup-first R&D rules, bounded exception requirements and durable failure memory.
+- Kept the 0.17 upgrade transactional: user media, profiles, outcomes and unknown files remain protected.
+
+## v0.16.0 (2026-08-13)
+
+### One publishing hub and downgrade-safe artifact governance
+
+- Unified READY and PUBLISHED packages under `videos/_PUBLISH_HUB/` with one
+  `START_HERE.md` entry point for long-form, Shorts and remix packages.
+- Enforced exactly one delivery video per package, SHA-256 validation,
+  `artifact_revision`, and fail-closed rejection of version-like delivery names.
+- Added audited retirement for superseded package media and active `_out` render
+  iterations while preserving raw footage and canonical source files.
+- Added a complete downgrade-name inventory and exact-duplicate hard-link flow;
+  user paths stay valid while identical bytes occupy one physical allocation.
+- Fixed Windows CP950 console failures for multilingual publishing JSON.
+- Upgraded the public architecture and managed auto-update window to 6.2 / 0.16.
+
+## v0.15.0 (2026-08-13)
+
+### Efficient templates and evidence-gated cinematic craft
+
+- Added `template_compiler.py`: one-video style lock, intra-video layout variation,
+  16:9/9:16 reflow, structural-only cache, fatigue control and compact render briefs.
+- Wired the compiler into the visual director, long-form cards and vertical Shorts.
+- Added `mediastorm_craft.py` and an auditable benchmark for shot grammar, camera,
+  editing, sound, color, graphics/VFX and quality control.
+- Expressive transitions now require shot-pair evidence. Missing action, direction,
+  foreground occlusion or motion evidence automatically falls back to a clean cut.
+- Production template renders hide internal labels such as `HOOK`, `LOWER THIRD`
+  and style names unless explicit debug labels are requested.
+- Upgraded the public architecture to 6.1 while preserving transactional, protected
+  user data and compatible automatic updates.
+
+## v0.13.1 (2026-08-12)
+
+### Complete public architecture rebuild
+- Published the private-safe architecture layer as redistributable source: context routing, asset
+  intelligence, bounded knowledge, visual master, aesthetic/thumbnail scoring, tracking,
+  Quality-95 review, publishing hub, storage lifecycle and outcome learning.
+- Expanded the bundled `$video-autopilot` Skill with progressive reference routing and hard visual,
+  editing, evidence, privacy and update contracts.
+- Added deterministic allowlist sync, privacy fail-closed checks and `AUTOPILOT_MANIFEST.json`.
+- Added procedural Bright Editorial and motion fallbacks. A clean clone works without the optional
+  Motion Kit; installing it automatically upgrades the available visual assets.
+- Rebuilt one-command health checks for the complete public architecture.
+- Kept media, analytics, credentials, machine paths and user outcomes out of the release; runtime
+  learning stays in protected local paths.
+- Preserved the v0.13 compatibility window for transactional, non-destructive updates.
+
+## v0.13.0 (2026-08-12)
+
+### Complete open-source distribution and safe iteration
+- Added `release-manifest.json` as the only public ownership boundary. The release is allowlisted;
+  user media, profiles, credentials, analytics, local outcomes and unlicensed assets are protected
+  and cannot enter a managed package.
+- Added `src/release_manager.py`: deterministic release zip, archive + per-file SHA-256, stable
+  release channel, semver/compatibility checks, legacy version detection, transactional backups,
+  idempotent install state, automatic rollback and manual rollback.
+- Compatible updates can run automatically, at most once per 24 hours. Major/incompatible updates
+  and locally modified managed files return `CONFIRM_REQUIRED`; update-channel failure never blocks
+  video work.
+- Added standalone `install_or_upgrade.py` so copies older than the updater can bootstrap directly
+  from the signed-by-hash release channel.
+- Added a distributable `codex-skill/video-autopilot` with a managed-marker sync contract. Existing
+  unowned skills are never silently adopted.
+- `system_health.py` now includes release-manager behavior and release-system core files.
+- Documented installation, safe automatic iteration, rollback and maintainer release steps in both
+  Chinese and English.
+
+## v0.12.0 (2026-08-06)
+
+### Readability & truthfulness gates（實測校準三連發）
+- **S-R reading-speed gate**: per-caption chars/sec — warn >5, **fail >7**.
+  Field-tested: a 13-char two-line caption at 0.74s = 17.6 c/s is physically unreadable.
+  Precedence: readability (S-R) **beats** caption density (S-O). Dwell must scale with text length.
+- **S-P risky-claim lint (fail-level)**: captions containing absolute quantifiers (滿/都是/整X/每X),
+  counts, material claims (原木/石條), dark-color claims (墨綠), superlatives (世界最/僅此一家)
+  or promo claims (吃到飽) now **require an evidence entry** (`SPEC["evidence"][caption]`) or the
+  build blocks. Derived from an adversarial audit that refuted 29 captions — 80% fell in these
+  six machine-detectable classes. Not a word ban: "use it and show your receipt".
+- **S-Q first-frame quality (warn)**: flags a chosen first frame whose sharpness is <60% of the
+  best candidate in the material pool (free data from scan-time `_scan.json`), listing sharper
+  alternatives. Content judgment can override (motion blur on waterfalls is legitimate).
+- **S-A relaxed structurally**: the "what" line may now sit as seg1's first caption — fitting two
+  captions inside a ≤2.0s first cut guarantees an S-R violation, so identity is carried by the
+  place line + persistent address bar.
+- `channel_tracker`: multi-platform `record_metrics()` / `platform_table()` (yt/ig/fb) with
+  hard input validation; defensive against legacy action rows.
+- New knowledge: `knowledge/genre-editing-craft.md` — six-genre editing grammar
+  (gaming / unboxing / DIY / pets / education / general technique), 115 real sources,
+  web-researched tier (below own-teardown tier; upgrade path documented).
+- Plan skeleton: unified one-copy-for-all-platforms COPY block; evidence dict scaffold;
+  S-R/S-P/S-Q rules embedded.
+
 # Changelog
 
 All notable changes to **video-autopilot-kit** are documented here.
 Format loosely follows [Keep a Changelog](https://keepachangelog.com/).
+
+## [0.11.0] — 2026-07-28
+
+**A borrowed number wearing an authority label is worse than no number at all.** Four unrelated
+parts of the kit turned out to be making the same mistake, so this release fixes it four times.
+The Shorts gate shipped **one duration band for every platform** — but the dead zone inside it
+was measured on *YouTube* Shorts, and a frame-by-frame teardown of a batch of IG/FB vertical
+videos found normal-performing cuts sitting right inside that window; a rule like that doesn't
+merely fail to help, it makes your cut worse, because you trust it. `script_gate` shipped a
+**jargon whitelist derived from one creator's transcripts** — copy that and you are checking
+*your* script against *somebody else's* audience: it waves through the words your viewers don't
+know and blocks the ones they've known for years, and you believe it either way. The algorithm
+playbook quoted **retention thresholds with no citable source** next to ones that had them. And
+the new competitor-teardown tool's OCR reports 0.85-0.92 confidence *while being wrong*, so a
+confidence threshold cannot save you from it.
+
+So: the duration band is now **platform-aware**; the four audience word-lists now **ship empty**
+with the recipe for building your own; unsourced thresholds are **flagged in place** and a
+compliance knowledge base with 53 graded citations lands to enforce **no link, no number**; and
+the OCR's boundaries are written into the tool itself rather than left to the reader's judgment.
+The two findings that came out of that teardown ship as **a warning and a description, never a
+block**, because the batch they came from was all successes with no failure control group —
+uncertain knowledge reports numbers, it doesn't hand out verdicts. Nothing here removes a
+capability. It removes borrowed certainty.
+
+### Added
+
+**Vertical-Shorts line — the band stops pretending YouTube is every platform**
+- **`PLATFORM_RULES` in `src/longform_maker/shorts_gate.py`** — `yt_shorts` (13-25s, dead zone
+  26-44s) / `ig_reels` / `fb_reels` (13-60s, no dead zone). Set `spec["platform"]`; omit it and
+  you get `DEFAULT_PLATFORM = "yt_shorts"`, which is **byte-for-byte the v0.10 behavior**
+  (`DEFAULT_RULES` is now expanded *from* that platform entry, so the table and the defaults
+  cannot drift apart). The platform only supplies **defaults for the three duration keys** —
+  `rules={...}` is applied afterwards and still wins per key, so you can name a platform and
+  narrow its band in the same call. An unrecognized platform name is a **blocking S-B failure**,
+  never a silent fallback; `merge_rules(rules, platform)` raises on it, exactly like a typo'd
+  rule key. `report["platform"]` records which band was applied.
+- **`S-O` caption-rhythm rule (warn level) in `shorts_gate.py`** — a median content-caption dwell
+  above `cap_dwell_warn` (1.8s), or fewer than `cap_rate_warn` (30) caption changes per minute,
+  produces a warning, and the report carries the two measurements (`cap_rate` / `cap_dwell`)
+  whether or not it fires. Measured across the sample batch, **every single video changed
+  captions faster than it changed shots** — one of them cut 5 times in 32 seconds while changing
+  captions 40 times. The actionable form: when you're short on footage, let the captions carry
+  the pace instead of forcing cuts. It **never blocks a build** — the batch was all successful
+  videos with no failure control, and a rule that fires on every normal cut just gets ignored.
+  New letter deliberately skips S-M / S-N, which the knowledge file already owns as
+  human-judgment items (v0.10.0 had to fix an S-B / S-H collision caused by exactly this).
+- **`knowledge/vertical-teardown-method.md`** — how to tear down a vertical video with `ffmpeg`
+  alone, written so you can run it on your own competitors: scene-detection for cut rate,
+  the same detector **cropped to the caption band** (at a much lower threshold) for caption-change
+  rate, ASR for speech rate, and a dependency-free snippet that turns the timestamps into
+  cuts/min + median gap + gap stdev + lines/min + median dwell. Includes the traps: `-v error`
+  **swallows `showinfo` output** (it logs at info level on stderr, so you get an empty list and
+  conclude the video has no cuts); every threshold must be hand-checked against a manually
+  counted 10-second window before the numbers mean anything; and platform loudness normalization
+  makes integrated-loudness readings say nothing about the author's choices. Then the findings:
+  three rhythm archetypes separated by **cut-gap standard deviation** (beat-locked ≈0.03-0.32 vs
+  narrative-arc ≈0.9 vs static/text-driven ≈1.5-3.4), font choice driven by **background
+  busyness** rather than taste, prices as standalone display type, post skeletons (structure and
+  sentence patterns only — no source text), and post length determined by where the CTA lives.
+  Sample boundary stated up front: n=7, all successes, no failure control, front-of-house
+  numbers only — so "coexists with success" is not "causes success".
+- **`src/teardown.py` — one command turns a rival's vertical video into comparable numbers.**
+  `python src/teardown.py <file-or-folder>` prints cuts/min, the cut-gap distribution
+  (median + stdev + shortest), caption-change rate, the **captions÷cuts** verdict that says
+  whether the clip is paced by editing or by text, and integrated loudness. **Dependency-tiered
+  on purpose**: `ffmpeg`/`ffprobe` are required; `rapidocr-onnxruntime` (~25MB installed here,
+  pulls in neither torch nor paddle) and `opencc-python-reimplemented` are **optional** — without
+  them the tool skips caption extraction, prints the install command, and **still exits 0** with
+  every rhythm number intact. ⚠️ The OCR's limits are written into the module docstring because
+  they are easy to misuse: burnt-in captions read at 0.92-1.00, real-world signage at ≈ 0, and
+  **a wrong read still reports 0.85-0.92 confidence**, so raising `min_conf` does not filter the
+  failures. It exists to read *other people's* finished captions back out — never to generate the
+  product names or prices in your own video.
+- **`examples/06_teardown.py`** — three fabricated clips, no media, no `pip install`, no ffmpeg:
+  two of them share an identical median cut gap and feel nothing alike (0.00 vs 1.15 stdev), and
+  a 3-cut clip still reads fast because its captions carry the pace. It also prints whether the
+  optional OCR packages are present and what you lose without them, so the degraded path is
+  demonstrated rather than promised.
+- **`IMPORT_SANITY` in `src/system_health.py`** — a third check class, listed and labelled
+  separately from `TESTS` so it is never mistaken for one. Modules like `teardown` are analysis
+  tools whose "correct" output cannot be asserted, so instead the health check imports them in a
+  subprocess **with every optional package forced to `ImportError`** (a `sys.meta_path` blocker)
+  and runs `--help`. That makes "missing optional packages degrade instead of crash" a mechanical
+  guarantee rather than a claim in a docstring.
+
+**Script line — the word-lists now ship empty, on purpose**
+- **`load_vocab()` / `reset_vocab()` / `vocab_is_empty()` in `src/longform_maker/script_gate.py`,
+  and `SPOKEN_OK` / `SUBSTITUTE` / `NEED_PAIR` / `HARD_BAN` now ship blank.** v0.9 shipped these
+  four layers pre-filled from one creator's transcripts with a comment saying "replace these" —
+  nobody replaces a list that already works. They now start empty and load from JSON:
+  `load_vocab("your_audience_vocab.json")` (or a dict) returns per-layer counts, keys beginning
+  with `_` are ignored so you can leave notes to yourself in the file, and matching is
+  lower-cased. **An empty vocab does not block you**: term scanning is skipped and the gate
+  returns a single `lang.no_vocab` warning, so the pipeline runs from day one and the table grows
+  later. New words keep their lifecycle — `lang.unknown_term` warn → you grade it → it enters a
+  layer.
+- **`knowledge/script-retention-craft.md`** — pillars 2 and 3 of the three-pillar script model:
+  how to build the four-layer vocab **from your own transcripts** (which is the only place it can
+  come from), and the retention-rhythm craft the gate can't check — hook triple, open/close loop
+  discipline, payoff density, the one-breath test, and saving your second-best opening for the
+  end. Every number in it (60-90s, 45s, 35-40 chars, 20-25%) is labelled a **heuristic starting
+  value, not a measured constant**, with the instruction to recalibrate against your own retention
+  curve and to measure your real speaking rate before trusting the duration estimate at all.
+- **`templates/style_profile.template.md` + `templates/audience_vocab.example.json`** — the
+  cumulative counterpart to the 5-minute `voice_profile`. §5 of the template is a vocab audit
+  worksheet whose output is the JSON `script_gate` eats; the JSON ships **blank by design** and
+  says so in its own `_ship_state` field. The template's own rule for AI-assisted filling is the
+  useful part: make the model cite which sample sentence each answer came from — **an answer with
+  no citation is one it invented, delete it and ask again.**
+
+**Algorithm line — sourced numbers only**
+- **`knowledge/ai-content-compliance.md`** — 13 rules (R26-R38) plus a 10-item pre-publish
+  checklist for creators who make content *with* AI: the realistic-media disclosure gate, the
+  original-contribution requirement, anti-templating, **the three deepfake red lines (criminal
+  liability, blocked at topic-selection time, which is where it's cheapest)**, voice cloning
+  restricted to cloning yourself, no metadata laundering, and **R35: only cite numbers that have
+  an official source**. Opens with an explicit validity/jurisdiction/disclaimer block — it is a
+  2026-07 snapshot across four jurisdictions as *examples, not a list*, it is not legal advice,
+  and commercial use warrants a local professional. Starts with a pipeline-exposure exercise
+  (label each stage of *your* pipeline SAFE / WATCH / ACT) rather than rules, because the rules
+  only mean something against a specific pipeline.
+- **`knowledge/ai-content-compliance-sources.md`** — 53 graded citations behind those rules,
+  tagged `[official]` (primary) / `[reported]` (press) / `[speculative]` (**no official source
+  found — never goes into a script**), each with a stable `§xxx-NN` anchor a rule can point at.
+  It's a verification appendix: `grep` the anchor when you need to check a claim, don't read it
+  daily.
+- **`youtube-algorithm-mastery.md` §2b — the two-machine model (recommendation vs. search).**
+  The four traffic surfaces collapse into two machines because their curve shape, lifespan,
+  diagnostic metrics and repair actions are all different, and reading both with one set of KPIs
+  is what produces "my best-retention video got no views". Covers which machine a topic feeds,
+  how to tell from the traffic mix which one picked a video up, the first keyword as the cluster
+  steering wheel, and a **four-box checklist that was explicitly demoted from an equation** —
+  none of its four variables was ever tested in isolation, its thresholds were regressed after
+  the fact from one channel's own samples, and its effect sizes came from n=1 pairings. Every
+  threshold is `<fill in>` with §2b-5 giving the SOP for deriving yours from 3-5 of your own
+  videos.
+- **`youtube-algorithm-mastery.md` §2 — "48h vs day-14", declared the kit's single source of
+  truth for post-publish timing.** "48 hours decides everything" is retired (evaluation runs for
+  weeks). The replacement is a table: day-0 feed the seed, **0-48h observe and change nothing**
+  (swapping packaging inside the test window contaminates the Test & Compare sample you are
+  running), day-14 run the decision tree. The one early-kill exception is the **seed-fail triad**
+  — impressions stalled *and* CTR below your own ignition band *and* Browse share near zero, all
+  three at once; one or two of them lit is what a slow-burning recommendation wave looks like.
+  `youtube-algorithm-overview.md`, `youtube-algorithm-2026.md` R18 and `viral-playbook-framework.md`
+  now all defer to this section instead of carrying three drifting copies of the deadline.
+
+### Changed
+- **`examples/04_shorts_gate.py`** — now runs the same 31s spec three ways: rejected by the
+  shipped band, accepted under your own `rules=`, and accepted with **no overrides at all** by
+  naming `platform="ig_reels"`. Reports print the platform, the measured caption rate/dwell, and
+  gloss warnings the same way they gloss failures — so it's visible that `[WARN]` doesn't stop a
+  build. Still no ffmpeg, no `pip install`, no media; still exits 0.
+- **`src/shorts_autopilot.py` carries the platform end-to-end** — `scan --platform ig_reels` aims
+  the auto-arranged segment lengths at that platform's band and writes `platform=` into the
+  generated `_plan.py`, so `build` judges the cut by the same band the plan was designed for.
+  (The two silent mismatches found while wiring this up are under **Fixed**.)
+- **`knowledge/shorts-mastery-2026.md`** — S8 now carries the YouTube-only caveat and links to the
+  measurements; S-B documents the platform layer; S-O added to the mechanical rules with its
+  warn-only rationale; the S-A~S-O / S-M / S-N ownership note now spells out why new rules take a
+  new letter.
+- **`src/longform_maker/script_gate.py` self-test now runs on the shared `gate_core` shell** —
+  same PASS/FAIL printing and exit code as every other gate, with the rules themselves staying in
+  the file. New assertions cover the vocab lifecycle in both directions: empty vocab must scan
+  nothing and emit exactly one `lang.no_vocab` warning, `load_vocab` must populate all four layers
+  from a dict *and* a JSON path (ignoring `_`-prefixed keys), and **the shipped
+  `audience_vocab.example.json` must both parse and still be blank** — a schema-drift guard that
+  also fails loudly if anyone ever "helpfully" fills the example in.
+- **`knowledge/script-style-framework.md`** — opens with a map of which of the three script
+  pillars each file owns (tone here, audience language and rhythm in `script-retention-craft.md`,
+  the mechanical subset in `script_gate.py`), because "sounds like me" and "keeps people watching"
+  are different failures with different fixes. Sixth cheat-sheet rule added: **sounding like you
+  is not the same as being ready to record.** Getting-started counts raised to ~5 samples to start
+  and 10+ before the profile is stable, with the vocab audit as an explicit step.
+- **`templates/voice_profile.template.md`** — relabelled the **5-minute minimum version** and
+  pointed at `style_profile.template.md` as the cumulative one, so it's obvious which to reach for.
+- **`knowledge/meta-lessons.md` M110** — now states *why* the four layers ship empty rather than
+  just saying to build your own.
+- **`knowledge/youtube-algorithm-overview.md`** — cheat sheet reordered around the two-machine
+  question and the corrected timing; Mode E's swap window rewritten to defer to §2's decision
+  tree; the file map now lists all six algorithm/compliance files instead of two.
+- **`knowledge/youtube-algorithm-2026.md`** — R18 defers to the timing section instead of
+  restating a deadline; the AI-enforcement passage is now an entry point to the compliance file
+  and marks its own headline figures `[reported]`.
+- **`knowledge/viral-playbook-framework.md`** — §3 expanded from a three-line grading scale into a
+  runnable adversarial pass: **five attacks** to run against each of your own conclusions (sample,
+  measurement window, confounds, causal direction, effect size), a fill-in grading table, and six
+  common root causes. Two disciplines added — check a conclusion's grade before citing it, and
+  **treat effect sizes as direction, not coefficients**. REFUTED conclusions are now explicitly
+  *kept* with the data that killed them, because deleting one guarantees reinventing it.
+- **`src/system_health.py`** — the new knowledge files joined `CORE_FILES`, and the report now
+  prints three clearly separated classes (`TESTS` / `IMPORT_SANITY` / `CORE_FILES`) so a weaker
+  guarantee never reads as a self-test.
+- **`SETUP.md` / `SETUP.en.md`** — §3 gained the upgrade path from the 5-minute voice profile to
+  the cumulative style profile and its vocab audit; §8 documents `platform=` as the way to pick a
+  duration band without hand-writing overrides.
+- **`README.md`, `README.en.md`, `knowledge/README.md`, `examples/README.md`** — module tables,
+  index entries and the runnable-example list updated for the script line, the compliance files,
+  the teardown tool and the platform-aware band.
+- **Self-test coverage for both new Shorts rules is bidirectional** — the same 35.5s cut must be
+  blocked on `yt_shorts` *and* pass on `ig_reels`/`fb_reels`; `rules=` must be able to re-narrow a
+  wide platform *and* widen the default one; S-O must warn on a sparse cut *and* stay silent on a
+  dense one, with each threshold overridable independently. Checking only that a rule fires cannot
+  tell a working gate apart from one that blocks everything.
+
+### Fixed
+
+Both of these were caught before release, and both are the same shape: **a call convention that
+was harmless until a new layer was inserted underneath it.** Pre-merging a rules dict was fine
+while "defaults → your overrides" was the whole story; the moment `platform` slid in between the
+two, handing a merged dict downstream started overwriting the very band the platform had just
+chosen. Neither raised anything.
+
+- **`shorts_autopilot.build()` would have judged every cut by the *default* platform's duration
+  band, whatever `spec["platform"]` said.** It called `merge_rules()` itself and passed the result
+  to `assert_shorts(spec, r)` — but the merge order is defaults → platform → your overrides, so an
+  already-merged dict arrives in the *overrides* slot and clobbers the platform layer. Fixed by
+  handing the caller's raw `rules=` straight through and letting the gate merge exactly once
+  (`assert_shorts()` now forwards raw `rules=` too, so no caller can reintroduce it). **Why this
+  class of bug is the dangerous one**: nothing crashes and nothing errors. A 35s Instagram Reel
+  gets rejected for sitting in *YouTube's* dead zone, with a precise, confident, wrong explanation
+  attached. A crash sends you hunting for the bug; a plausible wrong verdict sends you back to
+  re-cut a video that was fine — and you never doubt the tool, because the tool never complained.
+  Regression guard: a 35.5s `ig_reels` spec must survive **`assert_shorts`**, not merely
+  `gate_shorts`. The original self-test only exercised the non-asserting path, which is precisely
+  how a defect hides one function above the thing you tested.
+- **`build()`'s post-gate QA and `REPORT.md` would have been measured against a different band
+  than the gate used.** The thresholds reused after the gate were still merged *without* the
+  platform, so the finished-file duration check and the generated report could quietly contradict
+  the gate that had just passed the same cut — one document, two sets of numbers, no error
+  anywhere. They now re-merge with `spec["platform"]`, so gate, QA and report are guaranteed to be
+  quoting the same band.
+
+### Removed
+
+*(Removal notes name the **category** that left, never the value — a changelog that quotes the
+number it just deleted becomes that number's last surviving publication.)*
+
+- **The back-office-readout thresholds are gone from the algorithm line, and "relabelled" no
+  longer counts as removed.** The weekly-KPI table in `youtube-algorithm-mastery.md` §TL;DR and
+  the teaching-checkpoint retention table in §3 both shipped concrete values; the checkpoint set
+  was additionally restated in `youtube-algorithm-overview.md`'s cheat sheet and in Modes B and D,
+  so one edit could never have finished the job. Both tables are now `<fill in>` in all five
+  places, with the regression procedure attached (split your published videos by "did the
+  algorithm pick it up", read where the two groups separate). The reasoning, stated once so it
+  doesn't have to be rediscovered: **CTR / AVP / retention / traffic-mix percentages are things
+  only a channel's own Studio can see**, which means any specific threshold with no citable source
+  *is by definition somebody's private readout, whatever label sits above it*. An earlier pass had
+  left those tables in place under a "working thresholds, not public benchmarks" caption and
+  treated that as sufficient — it wasn't. A weaker label on an unchanged number still gets copied.
+  **Deliberately kept, and why**: §4's CTR grading band (2-4% / 4-6% / …) still prints ranges.
+  It is a *scale*, not a target — it says what a number means, not what yours should be — and the
+  two values you actually act on (your ignition band, your detonation band) sit right beneath it
+  as `<fill in>`. It stays flagged as "direction only, no citable source"; if you find it being
+  used as a pass/fail line anywhere in the kit, that's a bug — open an issue.
+- **⚠️ Supersedes a claim made in 0.10.0.** That release's Removed section ends its
+  `viral-playbook-framework.md` entry with "the four remaining bare numbers in §2 station 6 are
+  now explicitly labelled as public 2025-2026 benchmarks rather than self-measured values."
+  **Read that as a description of a bug, not of the current file.** The label was wrong — this
+  repo never held a citable source for those four — and the numbers themselves were dropped, not
+  relabelled; §2 station 6 now carries `<fill in>` plus the measurement recipe and says so in
+  place. The 0.10.0 text is left unedited because rewriting history hides the mistake, but no
+  reader should take it as the shipping state.
+- **The four `script_gate` audience word-lists ship blank** (`SPOKEN_OK` / `SUBSTITUTE` /
+  `NEED_PAIR` / `HARD_BAN`). What left was *one creator's* jargon grading, not the layering — the
+  four-layer lifecycle is intact and `load_vocab()` fills it from your own transcripts. The
+  shipped `templates/audience_vocab.example.json` is asserted blank by the self-test, so a
+  well-meaning future fill-in fails loudly instead of quietly re-adopting somebody's vocabulary.
+- **`youtube-algorithm-mastery.md` §2b-5 no longer ships the three-video comparison it was
+  derived from** — that was a single channel's per-video analytics. The section is now the
+  procedure for generating the equivalent table from 3-5 of your own videos.
 
 ## [0.10.0] — 2026-07-28
 
@@ -806,3 +1184,19 @@ creator system into a reusable framework.
 ### Not included (by design)
 - The original creator-specific orchestration layer (personal pipeline rules,
   brand, community config) — define your own via `templates/content_pipeline.template.md`.
+## v0.14.0 (2026-08-12)
+
+### Design DNA, subject-bound sheen and honest 3D
+- Distilled 33 private visual references into a redistributable, anonymized ten-family design DNA;
+  the original images and local paths remain private.
+- Added a format-aware design compiler that selects composition, palette, typography, texture and
+  motion by topic, role and energy instead of applying one generic template to every video.
+- Rebuilt diagonal sheen as a tracked subject-matte effect for tops, cars, glass, plastic and other
+  hero objects. Full-frame flashes and using the sheen as a transition are hard blockers.
+- Added an evidence-gated MrBeast editing event system for promise opens, value labels, challenge
+  ledgers, tracked callouts, scale ladders, proof freezes, money bursts and motivated transitions.
+- Added an honest 2.5D/3D planner for depth cards, billboards, turntables, camera-solved composites,
+  data spaces and extruded type; unavailable inputs now downgrade explicitly instead of faking 3D.
+- Upgraded the public architecture to six planes: Control, Decision, Design, Asset, Execution and
+  Evidence, with new Quality-95 blockers and regression cases.
+- Preserved transactional upgrades, protected local data and the v0.3+ compatibility window.
