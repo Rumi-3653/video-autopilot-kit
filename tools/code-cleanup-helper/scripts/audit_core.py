@@ -758,7 +758,8 @@ def declared_versions(text: str) -> list[str]:
 
 def run_command(args: list[str], cwd: Path) -> tuple[bool, str]:
     try:
-        completed = subprocess.run(args, cwd=cwd, text=True, capture_output=True, timeout=15, check=False)
+        completed = subprocess.run(args, cwd=cwd, text=True, encoding="utf-8", errors="replace",
+                                   capture_output=True, timeout=15, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)
     return completed.returncode == 0, completed.stdout.strip() or completed.stderr.strip()

@@ -165,7 +165,10 @@ def run_base_linter(store: ProjectStore) -> dict[str, Any]:
         "--production-ready",
         "--json",
     ]
-    run = subprocess.run(command, text=True, encoding="utf-8", capture_output=True, check=False)
+    # 子行程 stdout 走 pipe 時 Windows 預設 cp950，強制 UTF-8 讓解碼對得上
+    run = subprocess.run(command, text=True, encoding="utf-8", errors="replace",
+                         capture_output=True, check=False,
+                         env={**os.environ, "PYTHONUTF8": "1"})
     try:
         report = json.loads(run.stdout)
     except json.JSONDecodeError as exc:

@@ -2,7 +2,13 @@
 
 2026-06-20 從 content_routing 拆出。純資料 + get/print，無外部依賴（只 typing）。
 """
+import sys
 from typing import Optional
+
+try:  # cp950 終端印 checklist emoji（🎬📋⚙️✅…）不炸（M102 家族）
+    sys.stdout.reconfigure(errors="replace")
+except Exception:  # noqa: BLE001
+    pass
 
 
 # ─────────────────────────────────────────────────────────────────────

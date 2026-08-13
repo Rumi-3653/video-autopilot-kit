@@ -8,10 +8,16 @@ silent_vlog_maker.audit — R1 Pre-flight Source Audit (11 維度，2026-05-23 v
 """
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
+
+try:  # cp950 終端印 audit 報告 emoji（⚠️✅📱📍…）不炸（M102 家族）
+    sys.stdout.reconfigure(errors="replace")
+except Exception:  # noqa: BLE001
+    pass
 
 
 # ─────────────────────────────────────────────────────────────────────

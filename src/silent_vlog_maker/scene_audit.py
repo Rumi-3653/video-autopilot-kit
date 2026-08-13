@@ -9,9 +9,15 @@ silent_vlog_maker.scene_audit — M12 chronological sort + GPS-aware scene clust
 → 系統化抽取，省 30+ min planning time。
 """
 import math
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
+
+try:  # cp950 終端印 📍 GPS 標記不炸（M102 家族）
+    sys.stdout.reconfigure(errors="replace")
+except Exception:  # noqa: BLE001
+    pass
 
 from .audit import ClipAudit
 
