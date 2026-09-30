@@ -1,27 +1,18 @@
 # -*- coding: utf-8 -*-
-"""shorts_autopilot.py — 直式 Shorts 一鍵流程（2026-07-27；Hao「更簡單更傻瓜更輕鬆」）
+"""Short-form autopilot orchestration (public distribution).
 
-把「Hao 丟素材 → 成片」中間所有機械步驟收成 3 個指令。
-Hao 只需要做一件事：**丟素材到 _INBOX/直式-vertical-Shorts-Reels/<N>/**，然後說「剪 N」。
+Routes scan, plan, build, QA and delivery around an explicit source folder and structured receipts.
 
-    步驟1  python shorts_autopilot.py scan 13 14 15
-           → 正規化 9:16 + GPS 反查 + 抽接觸表 + 讀標價牌高解析度圖
-           → 產出 <N>/_plan.py 骨架（segs 先填好、caps 留白等 Claude 看畫面填）
+Defaults are configurable starter values. Public source contains no maintainer
+project result, dated review, private route, transcript or preference evidence.
 
-    步驟2  （Claude 看接觸表 + 標價牌圖 → 填 _plan.py 的 place/what/addr/caps_by_seg）
-
-    步驟3  python shorts_autopilot.py build 13 14 15
-           → 過 shorts_gate 全規則 → build → 自動 QA（片長/LUFS/loop/字幕對位抽幀）
-           → 產出 _qa/ 驗證圖 + 一份 REPORT.md
-
-規則 SoT → longform_maker/shorts_gate.py（機械）+ references/shorts-mastery-2026.md（知識）
-機械小工具（subprocess/寫檔/ffprobe/抽幀/接觸表）SoT → av_util.py
-cp950 安全：console 純 ASCII 標記；I/O utf-8。
+PUBLIC_FIXTURE: calibrate with creator-owned media and retain the evidence receipt.
 """
 from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import os
 import re
@@ -57,6 +48,9 @@ from shorts_delivery import (  # noqa: E402
 PROJECT_ROOT = str(discover_project_root(HERE))
 INBOX = str(video_path("_INBOX", "直式-vertical-Shorts-Reels"))
 BGM_ROOT = str(asset_path("bgm"))
+LATEST_PIPELINE_RELEASE = "shorts-v9-2026.08.21"
+LATEST_VISUAL_PLAN_VERSION = 9
+LATEST_COMPOSITION_SCHEMA = "hao.motion-composition/v1"
 
 
 # ───────────────────────────────────────────── 步驟1：scan
@@ -140,7 +134,7 @@ def scan(folder_id: str) -> dict:
                  "   （寫錯品名=比沒寫更糟；前科：焙茶$85 套到開心果盤）。",
                  "2. S-A 開場：首條字幕必含 place 大字，第二條=一句這是什麼。",
                  "3. S-N 首幀【人工項，gate 擋不了】：seg0 首幀=近景高對比主體。",
-                 "   自動排的 hook 若是遠景/地面/空景→自己換（實測 36% vs 72.5% 續看率）。",
+                 "   Compare hook choices with creator-owned equal-window evidence; PUBLIC_FIXTURE ships no retention result.",
                  "   build 後看 _out/_qa/FIRSTFRAME.jpg 自查。",
                  "4. 白為底；重點用 gold（=奶油黃 y）；最多 2 個非白色（S-I）。",
                  "5. caps_by_seg 綁 segment 索引禁手算時間；末段(loop)禁字幕（S-F/S-G）。",
@@ -181,14 +175,14 @@ def scan(folder_id: str) -> dict:
             lines.append('        (%d, [("TODO seg%d 的內容", "white")], "sub"),' % (i, i))
         lines += ["    ],",
                   "    # S-P：高風險宣稱的佐證（key=字幕原文；frame: 哪格看到什麼 / sign: 哪張牌逐字讀 /",
-                  "    #      web: 出處 / user: Hao 告知）。沒命中風險詞的字幕可不填。",
+                  "    #      web: 出處 / user: creator-provided evidence）。沒命中風險詞的字幕可不填。",
                   "    evidence={},",
                   '    bgm_folder="TODO 見 assets/bgm/（美食/旅遊/森林自然/走路散步/咖啡廳甜點…）",',
                   '    bgm_policy="asset_hub",  # asset_hub / folder；人工已選定題材資料夾時用 folder',
                   '    bgm_prefer="energetic",  # energetic / chill',
                   ")",
                   "",
-                  "# ── 上架文案（統一版：一稿三發。2026-08-04 Hao 裁決——Meta 演算法與 YT 同構，",
+                  "# ── 上架文案（統一版：一稿三發。PUBLIC_FIXTURE generic publication rule——Meta 演算法與 YT 同構，",
                   "#    不做平台分稿；隨意發線本來就不優化演算法。YT 只是多一個標題欄位。）",
                   "COPY = dict(",
                   '    yt_title="TODO 地名放最前｜一句 hook",',
@@ -395,16 +389,10 @@ def _resolve_bgm(spec: dict, visual_plan: dict, folder_bgm: str) -> tuple[str, s
     return folder_bgm, "folder_fallback"
 
 
-def build(folder_id: str) -> dict:
-    from shorts_gate import assert_shorts
-    from silent_vlog_maker import build_one_short, pick_bgm, NICHE_FONTS
-    from caption_director import apply_caption_system
-    from visual_director import write_visual_plan
-
+def _load_plan(folder_id: str) -> tuple[str, dict]:
     src_dir = os.path.join(INBOX, folder_id)
     plan_path = os.path.join(src_dir, "_plan.py")
     assert os.path.exists(plan_path), "還沒有 _plan.py，先跑 scan：" + plan_path
-
     import importlib.util
     spec_mod = importlib.util.spec_from_file_location("plan_%s" % folder_id, plan_path)
     mod = importlib.util.module_from_spec(spec_mod)
@@ -412,6 +400,300 @@ def build(folder_id: str) -> dict:
     spec = mod.SPEC
     assert "TODO" not in json.dumps(spec, default=str), \
         "%s/_plan.py 還有 TODO 未填" % folder_id
+    return src_dir, spec
+
+
+def _editorial_payload(spec: dict, ready: dict, visual_plan: dict) -> dict:
+    """Canonical proof of editorial decisions, not render/cache metadata."""
+    segs = [{
+        "source": os.path.basename(str(path)),
+        "in": round(float(start), 3),
+        "duration": round(float(duration), 3),
+    } for path, start, duration in spec.get("segs", [])]
+    captions = [{
+        "segment": int(index), "kind": str(kind),
+        "text": "".join(str(text) for text, _color in pieces),
+    } for index, pieces, kind in spec.get("caps_by_seg", [])]
+    return {
+        "schema": "hao.editorial-fingerprint/v1",
+        "segment_sequence": segs,
+        "captions": captions,
+        "opening": {
+            "place": spec.get("place"), "what": spec.get("what"),
+            "first_cut": segs[0]["duration"] if segs else None,
+            "promise": (visual_plan.get("story") or {}).get("opening_promise"),
+        },
+        "identity": {
+            "niche": spec.get("niche"), "platform": spec.get("platform"),
+            "label_policy": spec.get("persistent_label_policy", "required"),
+        },
+        "visual_language": {
+            "theme": visual_plan.get("theme"), "domain": visual_plan.get("domain"),
+            "color_profile": spec.get("color_profile"),
+            "color_strength": spec.get("color_strength"),
+            "caption_system": visual_plan.get("caption_system"),
+        },
+        "effects": {
+            "tracked_graphics": spec.get("tracked_graphics"),
+            "motion_asset_policy": spec.get("motion_asset_policy"),
+            "motion_cues": (visual_plan.get("motion_assets") or {}).get("cues"),
+            "runtime": visual_plan.get("programmatic_runtime"),
+        },
+    }
+
+
+def _fingerprint(payload: dict) -> str:
+    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _fingerprint_paths(src_dir: str) -> tuple[str, str]:
+    out_dir = os.path.join(src_dir, "_out")
+    return (os.path.join(out_dir, "editorial_baseline.json"),
+            os.path.join(out_dir, "current_editorial_fingerprint.json"))
+
+
+def _read_json(path: str) -> dict | None:
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def snapshot_editorial_baseline(folder_id: str) -> dict:
+    """Freeze the existing edit before a requested true recut."""
+    from shorts_gate import assert_shorts
+    src_dir, spec = _load_plan(folder_id)
+    ready = assert_shorts(spec)
+    out_dir = os.path.join(src_dir, "_out")
+    os.makedirs(out_dir, exist_ok=True)
+    visual = _read_json(os.path.join(out_dir, "current_visual_plan.json")) or {}
+    payload = _editorial_payload(spec, ready, visual)
+    baseline_path, _current_path = _fingerprint_paths(src_dir)
+    receipt = {"schema": "hao.editorial-baseline/v1", "sha256": _fingerprint(payload),
+               "payload": payload, "status": "FROZEN_BEFORE_RECUT"}
+    if not os.path.isfile(baseline_path):
+        with open(baseline_path, "w", encoding="utf-8") as handle:
+            json.dump(receipt, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+    return receipt
+
+
+def _true_recut_receipt(src_dir: str, spec: dict, ready: dict, visual_plan: dict) -> dict:
+    payload = _editorial_payload(spec, ready, visual_plan)
+    current_sha = _fingerprint(payload)
+    baseline_path, _current_path = _fingerprint_paths(src_dir)
+    baseline = _read_json(baseline_path)
+    if spec.get("require_true_recut") and not baseline:
+        raise AssertionError("TRUE_RECUT_BASELINE_REQUIRED: snapshot the previous edit first")
+    previous_sha = (baseline or {}).get("sha256")
+    old_payload = (baseline or {}).get("payload") or {}
+    dimensions = sorted(key for key in payload if old_payload.get(key) != payload.get(key))
+    if spec.get("require_true_recut") and current_sha == previous_sha:
+        raise AssertionError("FAKE_RECUT_BLOCKED: editorial fingerprint did not change")
+    if spec.get("require_true_recut") and not {"segment_sequence", "captions", "opening"}.intersection(dimensions):
+        raise AssertionError("FAKE_RECUT_BLOCKED: no shot/rhythm/opening decision changed")
+    return {"schema": "hao.editorial-recut-receipt/v1", "previous_sha256": previous_sha,
+            "current_sha256": current_sha, "changed_dimensions": dimensions,
+            "payload": payload, "status": "TRUE_RECUT_CHANGED" if previous_sha else "NEW_EDIT"}
+
+
+def _persist_editorial_receipt(src_dir: str, receipt: dict) -> str:
+    _baseline, current_path = _fingerprint_paths(src_dir)
+    with open(current_path, "w", encoding="utf-8") as handle:
+        json.dump(receipt, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    return current_path
+
+
+def _prepare_visual_plan(folder_id: str, spec: dict, ready: dict, out_dir: str) -> tuple:
+    from autonomy_standard import prepare_unattended_plan
+    from caption_director import apply_caption_system
+    from visual_director import write_visual_plan
+
+    tracked = spec.get("tracked_graphics") or {}
+    tracked_intervals = []
+    for bucket in ("tracked_labels", "mask_sheens", "telemetry_callouts"):
+        for item in tracked.get(bucket) or []:
+            tracked_intervals.append((float(item.get("start", 0)),
+                                      float(item.get("end", 0))))
+
+    def _tracked_overlap(start: float, end: float) -> bool:
+        return any(float(start) < right and float(end) > left
+                   for left, right in tracked_intervals)
+
+    caption_rows = [{
+        "start": start, "end": end,
+        "text": "".join(str(text) for text, _color in pieces), "kind": kind,
+        "tracked_subject_overlaps": _tracked_overlap(start, end),
+    } for start, end, pieces, kind in ready["caps"]]
+    theme_text = " ".join(str(spec.get(key, "")) for key in
+                          ("name", "place", "what", "bgm_folder")) + " " + \
+                 " ".join(row["text"] for row in caption_rows)
+    visual_plan_path = os.path.join(out_dir, "current_visual_plan.json")
+    visual_plan = write_visual_plan(
+        visual_plan_path, duration=ready["_dur"], captions=caption_rows,
+        genre=spec.get("niche", "auto"), context_text=theme_text, format="short",
+        seed=folder_id, color_profile=spec.get("color_profile"),
+        color_strength=spec.get("color_strength"),
+    )
+    if spec.get("motion_asset_policy") == "tracked_only":
+        visual_plan.setdefault("motion_assets", {})["cues"] = []
+        visual_plan["motion_assets"]["policy"] = "tracked_only"
+    visual_plan, unattended_repairs = prepare_unattended_plan(visual_plan)
+    with open(visual_plan_path, "w", encoding="utf-8") as handle:
+        json.dump(visual_plan, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    routed_ready = dict(ready, caps=apply_caption_system(
+        ready["caps"], visual_plan["caption_system"]))
+    return routed_ready, visual_plan, visual_plan_path, unattended_repairs
+
+
+def _latest_runtime_receipt(visual_plan: dict, out_dir: str) -> dict:
+    """Fail closed when an old planner/runtime tries to produce a new master."""
+    runtime = visual_plan.get("programmatic_runtime") or {}
+    composition_path = os.path.join(out_dir, str(runtime.get("composition") or ""))
+    graph_path = os.path.join(out_dir, str(runtime.get("render_graph") or ""))
+    failures = []
+    if int(visual_plan.get("version") or 0) < LATEST_VISUAL_PLAN_VERSION:
+        failures.append("visual plan version is older than the current release")
+    if runtime.get("schema") != LATEST_COMPOSITION_SCHEMA or runtime.get("status") != "GREEN":
+        failures.append("programmatic runtime is not compiled GREEN on the canonical schema")
+    for label, path in (("composition", composition_path), ("render_graph", graph_path)):
+        if not path or not os.path.isfile(path):
+            failures.append("missing " + label)
+            continue
+        try:
+            payload = json.loads(open(path, encoding="utf-8").read())
+        except (OSError, ValueError):
+            failures.append("invalid " + label)
+            continue
+        if payload.get("schema") != LATEST_COMPOSITION_SCHEMA:
+            failures.append(label + " schema is stale")
+        if label == "render_graph" and payload.get("status") != "GREEN":
+            failures.append("render graph did not compile GREEN")
+    if failures:
+        raise AssertionError("LATEST_RUNTIME_REQUIRED: " + "; ".join(failures))
+    return {
+        "release": LATEST_PIPELINE_RELEASE,
+        "visual_plan_version": int(visual_plan["version"]),
+        "composition_schema": LATEST_COMPOSITION_SCHEMA,
+        "composition": os.path.basename(composition_path),
+        "render_graph": os.path.basename(graph_path),
+        "legacy_master_allowed": False,
+        "status": "GREEN",
+    }
+
+
+def _persist_runtime_receipt(out_dir: str, receipt: dict) -> str:
+    """Persist the latest-only proof only after the rendered master passed QA."""
+    path = os.path.join(out_dir, "current_runtime_receipt.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(receipt, handle, ensure_ascii=False, indent=2)
+        handle.write("\n")
+    os.replace(tmp, path)
+    return path
+
+
+def _collect_short_qa(
+    spec: dict, ready: dict, out: str, out_dir: str, visual_plan: dict,
+    visual_plan_path: str, bgm: str, unattended_repairs: list,
+    runtime_receipt: dict,
+) -> tuple[dict, dict | None]:
+    tracked_report = apply_tracked_graphics(spec, ready, out, out_dir, os.path.join(out_dir, "_work"))
+    qa = run_short_qa(out, ready, out_dir)
+    color_report_path = os.path.join(out_dir, "current_color_report.json")
+    if os.path.isfile(color_report_path):
+        with open(color_report_path, encoding="utf-8") as handle:
+            qa["color_grade"] = json.load(handle)
+    if tracked_report:
+        qa["tracked_graphics"] = tracked_report
+    runtime_receipt_path = None
+    if qa.get("all_green"):
+        runtime_receipt_path = _persist_runtime_receipt(out_dir, runtime_receipt)
+    qa.update({
+        "visual_theme": visual_plan["theme"], "editing_domain": visual_plan["domain"],
+        "visual_plan": visual_plan_path,
+        "asset_plan": os.path.join(out_dir, "current_asset_plan.json"),
+        "selected_bgm": bgm,
+        "runtime_release": runtime_receipt,
+        "runtime_receipt": runtime_receipt_path,
+        "unattended_preflight": {
+            "status": "AUTO_REPAIRED" if unattended_repairs else "NO_REPAIR_NEEDED",
+            "repairs": unattended_repairs,
+        },
+    })
+    return qa, tracked_report
+
+
+def _quality_review_short(
+    folder_id: str, spec: dict, ready: dict, qa: dict, visual_plan: dict,
+    tracked_report: dict | None, out: str, out_dir: str,
+) -> dict:
+    from autonomy_standard import assess_and_enqueue
+    from quality_95 import short_evidence, write_report as write_quality_report
+    from review_loop import create_bundle as create_review_bundle
+
+    quality_evidence = short_evidence(
+        content_id="shorts-" + str(folder_id), spec=spec, ready=ready, qa=qa,
+        visual_plan=visual_plan, tracked_report=tracked_report, project_root=PROJECT_ROOT,
+    )
+    quality = write_quality_report(os.path.join(out_dir, "_qa"), quality_evidence)
+    qa["quality_95"] = {
+        "status": quality["status"], "score": quality["score"], "report": quality["json"],
+    }
+    qa["hao_review"] = create_review_bundle(out, "shorts-" + str(folder_id), quality["json"])
+    qa["autonomy"] = assess_and_enqueue(
+        content_id=_short_content_id(folder_id), format="shorts", artifact=out,
+        qa=qa, visual_plan=visual_plan, quality_report=quality,
+    )
+    return qa
+
+
+def _short_content_id(folder_id: str) -> str:
+    """Return a stable publish/review id for base and split-battle Shorts."""
+    raw = str(folder_id).strip()
+    if raw.isdigit():
+        return "S%03d" % int(raw)
+    head, sep, tail = raw.partition("-")
+    if sep and head.isdigit() and tail and all(part.isdigit() for part in tail.split("-")):
+        return "S%03d-%s" % (int(head), tail)
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in raw)
+    return "S" + safe
+
+
+def _finalize_short(
+    folder_id: str, src_dir: str, spec: dict, ready: dict, qa: dict,
+    visual_plan: dict, bgm: str, out: str, work_dir: str, policy: dict,
+) -> dict:
+    if qa.get("all_green") and ready.get("_editorial_receipt"):
+        qa["editorial_fingerprint"] = {
+            "status": ready["_editorial_receipt"]["status"],
+            "changed_dimensions": ready["_editorial_receipt"]["changed_dimensions"],
+            "path": _persist_editorial_receipt(src_dir, ready["_editorial_receipt"]),
+        }
+    if qa.get("all_green"):
+        from asset_registry import record_asset_paths
+        used_assets = [bgm] + [
+            cue["path"] for cue in ((visual_plan.get("motion_assets") or {}).get("cues") or [])
+            if cue.get("role") in ("overlay", "transition") and cue.get("path")
+        ]
+        qa["asset_usage_recorded"] = record_asset_paths(
+            used_assets, content_id="shorts-" + str(folder_id), project_root=PROJECT_ROOT)
+    qa["storage"] = finalize_success(src_dir, out, work_dir, qa)
+    qa["storage"]["grandfathered_legacy"] = len(policy.get("legacy_files") or [])
+    write_short_report(src_dir, spec, ready, qa, out)
+    qa["publishing"] = publish_hub.register_completed_short(folder_id, qa)
+    write_short_report(src_dir, spec, ready, qa, out)
+    return qa
+
+
+def build(folder_id: str) -> dict:
+    from shorts_gate import assert_shorts
+    from silent_vlog_maker import build_one_short, pick_bgm, NICHE_FONTS
+
+    src_dir, spec = _load_plan(folder_id)
 
     ready = assert_shorts(spec)          # ← 全規則機械閘門
     for w in ready.get("_warns", []):
@@ -427,34 +709,11 @@ def build(folder_id: str) -> dict:
     policy = activate_policy(out_dir)
     out = str(canonical_output_path(out_dir))
     work_dir = os.path.join(out_dir, "_work")
-    caption_rows = []
-    for s, e, pieces, kind in ready["caps"]:
-        caption_rows.append({
-            "start": s, "end": e,
-            "text": "".join(str(text) for text, _color in pieces), "kind": kind,
-        })
-    theme_text = " ".join(str(spec.get(k, "")) for k in
-                          ("name", "place", "what", "bgm_folder")) + " " + \
-                 " ".join(row["text"] for row in caption_rows)
-    visual_plan_path = os.path.join(out_dir, "current_visual_plan.json")
-    visual_plan = write_visual_plan(visual_plan_path, duration=ready["_dur"], captions=caption_rows,
-                                    genre=spec.get("niche", "auto"), context_text=theme_text,
-                                    format="short", seed=folder_id,
-                                    color_profile=spec.get("color_profile"),
-                                    color_strength=spec.get("color_strength"))
-    if spec.get("motion_asset_policy") == "tracked_only":
-        # Competitive/product footage already has high information density.
-        # Keep real footage + verified tracking instead of generic decorative
-        # stars, corners, dots or transition-like motion assets.
-        visual_plan.setdefault("motion_assets", {})["cues"] = []
-        visual_plan["motion_assets"]["policy"] = "tracked_only"
-        with open(visual_plan_path, "w", encoding="utf-8") as handle:
-            json.dump(visual_plan, handle, ensure_ascii=False, indent=2)
-            handle.write("\n")
-    # 視覺 plan 自動把少數 hook／數字／轉折路由成 impact／ribbon／float；
-    # 文字內容與時間不變，white-first／動態密度由 caption_director 再驗一次。
-    ready = dict(ready, caps=apply_caption_system(
-        ready["caps"], visual_plan["caption_system"]))
+    ready, visual_plan, visual_plan_path, unattended_repairs = _prepare_visual_plan(
+        folder_id, spec, ready, out_dir)
+    ready["_editorial_receipt"] = _true_recut_receipt(
+        src_dir, spec, ready, visual_plan)
+    runtime_receipt = _latest_runtime_receipt(visual_plan, out_dir)
     # Asset Hub ranks the whole indexed music library without re-probing every
     # song.  Keep the legacy spec-folder result only as a graceful fallback.
     bgm, bgm_source = _resolve_bgm(spec, visual_plan, bgm)
@@ -468,52 +727,13 @@ def build(folder_id: str) -> dict:
           % (spec["name"], ready["_dur"], len(spec["segs"]), domain, theme, font))
     build_one_short(spec["segs"], ready["caps"], bgm, out, font=font, theme=theme,
                     visual_plan=visual_plan, work_dir=work_dir)
-
-    tracked_report = apply_tracked_graphics(spec, ready, out, out_dir, work_dir)
-
-    qa = run_short_qa(out, ready, out_dir)
-    color_report_path = os.path.join(out_dir, "current_color_report.json")
-    if os.path.isfile(color_report_path):
-        with open(color_report_path, encoding="utf-8") as handle:
-            qa["color_grade"] = json.load(handle)
-    if tracked_report:
-        qa["tracked_graphics"] = tracked_report
-    qa["visual_theme"] = theme
-    qa["editing_domain"] = domain
-    qa["visual_plan"] = visual_plan_path
-    qa["asset_plan"] = os.path.join(out_dir, "current_asset_plan.json")
-    qa["selected_bgm"] = bgm
-    from quality_95 import short_evidence, write_report as write_quality_report
-    from review_loop import create_bundle as create_review_bundle
-    quality_evidence = short_evidence(
-        content_id="shorts-" + str(folder_id), spec=spec, ready=ready, qa=qa,
-        visual_plan=visual_plan, tracked_report=tracked_report,
-        project_root=PROJECT_ROOT,
-    )
-    quality = write_quality_report(os.path.join(out_dir, "_qa"), quality_evidence)
-    qa["quality_95"] = {
-        "status": quality["status"], "score": quality["score"],
-        "report": quality["json"],
-    }
-    qa["hao_review"] = create_review_bundle(
-        out, "shorts-" + str(folder_id), quality["json"])
-    if qa.get("all_green"):
-        from asset_registry import record_asset_paths
-        used_assets = [bgm]
-        used_assets.extend(cue.get("path") for cue in
-                           ((visual_plan.get("motion_assets") or {}).get("cues") or [])
-                           if cue.get("role") in ("overlay", "transition") and cue.get("path"))
-        qa["asset_usage_recorded"] = record_asset_paths(
-            used_assets, content_id="shorts-" + str(folder_id), project_root=PROJECT_ROOT)
-    qa["storage"] = finalize_success(src_dir, out, work_dir, qa)
-    qa["storage"]["grandfathered_legacy"] = len(policy.get("legacy_files") or [])
-    # A render is not delivered until it is registered in the single publishing
-    # control plane.  Persist a diagnostic report before the transaction, then
-    # rewrite it with the authoritative package identity after success.
-    write_short_report(src_dir, spec, ready, qa, out)
-    qa["publishing"] = publish_hub.register_completed_short(folder_id, qa)
-    write_short_report(src_dir, spec, ready, qa, out)
-    return qa
+    qa, tracked_report = _collect_short_qa(
+        spec, ready, out, out_dir, visual_plan, visual_plan_path, bgm,
+        unattended_repairs, runtime_receipt)
+    qa = _quality_review_short(
+        folder_id, spec, ready, qa, visual_plan, tracked_report, out, out_dir)
+    return _finalize_short(
+        folder_id, src_dir, spec, ready, qa, visual_plan, bgm, out, work_dir, policy)
 
 
 def main():
@@ -529,7 +749,7 @@ def main():
         else:
             ensure_current()
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["scan", "build", "selftest"])
+    ap.add_argument("cmd", choices=["scan", "snapshot", "build", "selftest"])
     ap.add_argument("folders", nargs="*")
     a = ap.parse_args()
     if a.cmd == "selftest":
@@ -544,12 +764,20 @@ def main():
             "chosen-folder.wav",
         )
         assert locked == "chosen-folder.wav" and source == "folder_lock"
+        assert LATEST_VISUAL_PLAN_VERSION == 9
+        assert LATEST_COMPOSITION_SCHEMA == "hao.motion-composition/v1"
         print("shorts_autopilot self-test OK")
         return 0
     if not a.folders:
-        ap.error("scan/build requires at least one folder id")
+        ap.error("scan/snapshot/build requires at least one folder id")
     for fid in a.folders:
-        (scan if a.cmd == "scan" else build)(fid)
+        if a.cmd == "scan":
+            scan(fid)
+        elif a.cmd == "snapshot":
+            rec = snapshot_editorial_baseline(fid)
+            print("[snapshot] %s %s" % (fid, rec["sha256"][:12]))
+        else:
+            build(fid)
     return 0
 
 

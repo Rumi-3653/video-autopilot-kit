@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Compile Hao's 47-reference design DNA into a bounded visual recipe.
+"""Redistributable design recipe compiler (public distribution).
 
-This module never ships the private reference images and never reproduces a
-recognizable layout.  It selects one primary family, at most one support
-family, a format reflow and an evidence role.  Renderers consume the recipe;
-they do not need the full reference library or a large model context.
+Compiles an anonymized public seed catalog into bounded visual recipes for multiple formats.
+
+Defaults are configurable starter values. Public source contains no maintainer
+project result, dated review, private route, transcript or preference evidence.
+
+PUBLIC_FIXTURE: calibrate with creator-owned media and retain the evidence receipt.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from aesthetic_score import load_standard, resolve_style_route
 
 ROOT = Path(__file__).resolve().parent
 DNA_PATH = ROOT.parent / "knowledge" / "runtime" / "design_reference_dna.json"
-EXPECTED_REFERENCE_COUNT = 47
+MINIMUM_PUBLIC_REFERENCE_COUNT = 1
 ALLOWED_LEARNING_SCOPES = {"full_style", "layout_only", "art_direction"}
 DEFAULT_LEARN_DIMENSIONS = {
     "composition", "hierarchy", "palette", "type", "material", "motion",
@@ -61,10 +63,21 @@ MATERIAL_PRESETS = {
     "brush_culture": ["dry brush", "flat colour plane", "stamp accent"],
     "cobalt_lime_ui": ["clean UI plane", "selection mark", "technical line"],
     "iridescent_future": ["glass or chrome hero", "spectral light", "clean cyclorama"],
+    "illustrated_mv": ["painted scene layers", "soft character alpha", "subtle halftone accent"],
     "ticket_ribbon": ["printed ribbon", "paper curl", "perspective depth"],
     "arcade_pop": ["sticker edge", "comic halftone", "flat colour burst"],
     "pixel_terminal": ["one-bit pixel", "bitmap window", "scan texture"],
     "japanese_lifestyle_calm": ["warm paper", "natural wood", "linen", "soft daylight"],
+}
+ORIGINAL_FAMILY_TOKENS = {
+    # This new family is authored from the MV brief, not inferred from reference
+    # images. Explicit defaults keep an empty reference set from yielding an
+    # arbitrary palette, typography or motion treatment.
+    "illustrated_mv": {
+        "palette": ["indigo or dawn base chosen by song section", "one warm character accent", "legible light or ink type"],
+        "motion": ["character pose or expression change at phrases", "layer parallax with short held frames", "spatial type entry on verified beats", "motivated silhouette or foreground reveal"],
+        "type": ["one oversized display voice integrated with character negative space", "short secondary voice only when necessary"],
+    },
 }
 EXCLUSIVE_DISPLAY_FAMILIES = {"arcade_pop", "pixel_terminal", "iridescent_future"}
 ROLE_LAYOUT_PREFERENCES = {
@@ -87,8 +100,9 @@ def load_dna(path: str | Path = DNA_PATH) -> dict[str, Any]:
 def validate_dna(data: dict[str, Any]) -> list[str]:
     errors: list[str] = []
     rows = data.get("references") or []
-    if data.get("reference_count") != EXPECTED_REFERENCE_COUNT or len(rows) != EXPECTED_REFERENCE_COUNT:
-        errors.append("design DNA must contain exactly %d anonymized references" % EXPECTED_REFERENCE_COUNT)
+    if (data.get("reference_count") != len(rows) or
+            len(rows) < MINIMUM_PUBLIC_REFERENCE_COUNT):
+        errors.append("design DNA reference_count must match a non-empty public seed catalog")
     ids = [row.get("id") for row in rows]
     if len(ids) != len(set(ids)) or any(not value for value in ids):
         errors.append("reference ids must be present and unique")
@@ -111,7 +125,10 @@ def validate_dna(data: dict[str, Any]) -> list[str]:
         if scope == "layout_only" and dimensions & {"palette", "material", "motion"}:
             errors.append("%s layout-only reference leaks surface-style dimensions" % row.get("id"))
     serialized = json.dumps(data, ensure_ascii=False).lower()
-    for private_token in ("codex-remote-" + "attachments", "c:\\users", "d:\\"):
+    private_tokens = ("codex-remote-" + "attachments",) + tuple(
+        f"{chr(code)}:{chr(92)}" for code in range(ord("a"), ord("z") + 1)
+    )
+    for private_token in private_tokens:
         if private_token in serialized:
             errors.append("private path leaked into design DNA")
     return errors
@@ -164,14 +181,9 @@ def _families_can_support(primary: str, support: str) -> bool:
                 support in EXCLUSIVE_DISPLAY_FAMILIES)
 
 
-def compile_recipe(domain: str, format: str, role: str, *,
-                   energy: float = .65, subject: str = "real_footage",
-                   support_family: str | None = None,
-                   style_family: str | None = None) -> dict[str, Any]:
-    data, standard = load_dna(), load_standard()
-    errors = validate_dna(data)
-    if errors:
-        raise ValueError("invalid design DNA: " + "; ".join(errors))
+def _resolve_recipe_route(standard: dict[str, Any], domain: str, format: str,
+                          role: str, support_family: str | None,
+                          style_family: str | None) -> tuple[dict[str, Any], str, str, str, str | None]:
     route = resolve_style_route(domain, format, standard)
     format_key = route["format"]
     role = str(role or "proof").lower()
@@ -188,19 +200,77 @@ def compile_recipe(domain: str, format: str, role: str, *,
     if (support_family not in allowed_families or support_family == primary or
             not _families_can_support(primary, support_family)):
         support_family = None
+    return route, format_key, role, primary, support_family
+
+
+def _recipe_examples(data: dict[str, Any], primary: str) -> tuple[
+        list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], Counter]:
     examples = _family_examples(data, primary)
     layout_examples = [row for row in data["references"]
                        if row.get("learning_scope") == "layout_only"]
-    combined_examples = list({row["id"]: row for row in [*examples, *layout_examples]}.values())
-    composition_examples = [row for row in combined_examples if _learns(row, "composition")]
-    hierarchy_examples = [row for row in combined_examples if _learns(row, "hierarchy")]
-    learning_partition = Counter(row.get("learning_scope", "full_style") for row in data["references"])
-    energy = max(0.0, min(1.0, float(energy)))
+    combined = list({row["id"]: row for row in [*examples, *layout_examples]}.values())
+    composition = [row for row in combined if _learns(row, "composition")]
+    hierarchy = [row for row in combined if _learns(row, "hierarchy")]
+    partition = Counter(row.get("learning_scope", "full_style") for row in data["references"])
+    return examples, composition, hierarchy, partition
+
+
+def _compile_visual_tokens(examples: list[dict[str, Any]],
+                           composition_examples: list[dict[str, Any]],
+                           hierarchy_examples: list[dict[str, Any]],
+                           primary: str, energy: float) -> dict[str, Any]:
     accent_budget = 1 if energy < .45 else 2
     density = "quiet" if energy < .35 else ("controlled" if energy < .78 else "impact")
+    original = ORIGINAL_FAMILY_TOKENS.get(primary, {})
+    return {
+        "palette_candidates": _dimension_candidates(examples, "palette", "palette", 5, art_take=2) or original.get("palette", []),
+        "accent_colour_budget": accent_budget,
+        "material_candidates": _dimension_candidates(examples, "material", "material", 4, art_take=2) or MATERIAL_PRESETS[primary],
+        "motion_candidates": _dimension_candidates(examples, "motion", "motion", 4) or original.get("motion", []),
+        "type_candidates": _dimension_candidates(examples, "type", "type", 3) or original.get("type", []),
+        "composition_candidates": _dimension_candidates(composition_examples, "composition", "composition", 3),
+        "hierarchy_candidates": _dimension_candidates(hierarchy_examples, "hierarchy", "hierarchy", 3),
+        "density": density,
+    }
+
+
+def _recipe_guardrails(route: dict[str, Any]) -> list[str]:
+    return list(dict.fromkeys([
+        *route.get("avoid", []),
+        "do not copy a reference composition",
+        "do not use grid or HUD as an automatic opener",
+        "do not expose template role labels",
+        "do not activate more than one hero and two accents",
+        "do not mix arcade sticker, pixel terminal and iridescent chrome in one frame",
+        "do not present retro windows, alerts or cursors as real product evidence",
+        "do not use rainbow colour unless it belongs to one iridescent material hero",
+        "do not copy a layout-board example literally or combine more than two composition primitives",
+        "do not inherit grey placeholder colours from layout-only references",
+        "iridescence belongs to one carrier only: object, hero type or geometric disc",
+    ]))
+
+
+def compile_recipe(domain: str, format: str, role: str, *,
+                   energy: float = .65, subject: str = "real_footage",
+                   support_family: str | None = None,
+                   style_family: str | None = None) -> dict[str, Any]:
+    data, standard = load_dna(), load_standard()
+    errors = validate_dna(data)
+    if errors:
+        raise ValueError("invalid design DNA: " + "; ".join(errors))
+    route, format_key, role, primary, support_family = _resolve_recipe_route(
+        standard, domain, format, role, support_family, style_family
+    )
+    examples, composition_examples, hierarchy_examples, learning_partition = _recipe_examples(
+        data, primary
+    )
+    energy = max(0.0, min(1.0, float(energy)))
+    visual_tokens = _compile_visual_tokens(
+        examples, composition_examples, hierarchy_examples, primary, energy
+    )
     return {
         "schema_version": 1,
-        "compiler": "hao-design-system-v6",
+        "compiler": "public-design-system-v6",
         "source": {
             "reference_count": data["reference_count"],
             "private_images_embedded": False,
@@ -215,16 +285,7 @@ def compile_recipe(domain: str, format: str, role: str, *,
             "contract": ROLE_CONTRACTS[role],
             "subject_integration": "use overlap, shared light, shadow or foreground depth; never paste flat",
         },
-        "visual_tokens": {
-            "palette_candidates": _dimension_candidates(examples, "palette", "palette", 5, art_take=2),
-            "accent_colour_budget": accent_budget,
-            "material_candidates": _dimension_candidates(examples, "material", "material", 4, art_take=2) or MATERIAL_PRESETS[primary],
-            "motion_candidates": _dimension_candidates(examples, "motion", "motion", 4),
-            "type_candidates": _dimension_candidates(examples, "type", "type", 3),
-            "composition_candidates": _dimension_candidates(composition_examples, "composition", "composition", 3),
-            "hierarchy_candidates": _dimension_candidates(hierarchy_examples, "hierarchy", "hierarchy", 3),
-            "density": density,
-        },
+        "visual_tokens": visual_tokens,
         "typography_contract": {
             "type_voices": 2,
             "hero_type_is_structure": True,
@@ -248,19 +309,7 @@ def compile_recipe(domain: str, format: str, role: str, *,
             "entry_exit": FORMAT_REFLOW[format_key]["motion"],
             "no_generic_fullscreen_transition": True,
         },
-        "guardrails": list(dict.fromkeys([
-            *route.get("avoid", []),
-            "do not copy a reference composition",
-            "do not use grid or HUD as an automatic opener",
-            "do not expose template role labels",
-            "do not activate more than one hero and two accents",
-            "do not mix arcade sticker, pixel terminal and iridescent chrome in one frame",
-            "do not present retro windows, alerts or cursors as real product evidence",
-            "do not use rainbow colour unless it belongs to one iridescent material hero",
-            "do not copy a layout-board example literally or combine more than two composition primitives",
-            "do not inherit grey placeholder colours from layout-only references",
-            "iridescence belongs to one carrier only: object, hero type or geometric disc",
-        ])),
+        "guardrails": _recipe_guardrails(route),
         "quality_signals": {
             "design_dna_compiled": True,
             "style_domain_match": True,
@@ -300,14 +349,13 @@ def self_test() -> None:
     short = compile_recipe("toy", "shorts", "first_frame", subject="battle_top")
     assert short["route"]["primary_family"] == "arcade_pop"
     assert short["route"]["support_family"] not in EXCLUSIVE_DISPLAY_FAMILIES
-    assert short["source"]["learning_partition"] == {
-        "art_direction": 2, "full_style": 43, "layout_only": 2,
-    }
+    assert sum(short["source"]["learning_partition"].values()) == load_dna()["reference_count"]
+    assert short["source"]["learning_partition"].get("layout_only", 0) >= 1
     assert "centered" in short["layout_contract"]["primitive_candidates"]
     assert short["format_reflow"]["aspect"] == "9:16"
     assert score_recipe(short)["status"] == "GREEN"
     calm = compile_recipe("travel", "longform", "chapter", subject="real_travel_footage")
-    assert calm["route"]["primary_family"] == "japanese_lifestyle_calm"
+    assert calm["route"]["primary_family"] == "travel_scrapbook"
     assert calm["visual_tokens"]["material_candidates"]
     long = compile_recipe("ai", "longform", "process", energy=.42, subject="screen_evidence")
     assert long["route"]["primary_family"] == "cobalt_lime_ui"
@@ -333,7 +381,7 @@ def self_test() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Compile the Hao v6 design system")
+    parser = argparse.ArgumentParser(description="Compile the public v6 design system")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("selftest")
     plan = sub.add_parser("plan")

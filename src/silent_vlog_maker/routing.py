@@ -157,18 +157,13 @@ def detect_content_type(audits: list[ClipAudit], hint_dir: Path = None) -> tuple
 
 
 def recommend_path(audits: list[ClipAudit], content_type: str, layout: str) -> tuple[str, str]:
-    """Recommend pipeline path. M64 (2026-05-25) — ALL content types go CapCut.
+    """Recommend the canonical Editkin v4 durable workflow for every content type.
 
-    Previously had ffmpeg-only shortcuts (M35/M58). User explicitly retired:
-    「全部都給我用剪映移除掉 FFMPEG 這個垃圾規則」
-
-    All build paths now go through CapCut draft (capcut_helpers + capcut-cli) so user can:
-    - Use AI 智能字幕 / 翻譯（雙語）
-    - Fine-tune font / 花字 / position / 色調 in CapCut GUI
-    - Leverage CapCut Pro subscription
-
-    ffmpeg only used for post-process helpers (clean voice / clean screen rec).
-    Never for final caption / outro overlay — those go in CapCut.
+    Editorial intent is emitted as ``hao.video-autopilot.edit-plan/v4`` commands.
+    ``workflow_contract.py`` binds sources, audits the plan, applies it atomically,
+    renders, and records matching apply/render/human-review receipts.  ffmpeg may
+    still be used by bounded media-preparation and delivery-QA helpers, never as
+    an untracked substitute for the editable project.
 
     Returns: (path_label, reason)
     """
@@ -177,19 +172,19 @@ def recommend_path(audits: list[ClipAudit], content_type: str, layout: str) -> t
         return "N/A", "No clips"
     total_dur = sum(a.duration_sec for a in audits)
 
-    # M64: universal CapCut — content_type only varies the sub-flow / BGM / preset hint
+    # Universal Editkin v4 path; content_type only varies editorial intent.
     sub_flows = {
-        "teaching": "教學長片 — build CapCut draft，你在 GUI 用智能字幕 + 翻譯 + fine-tune",
-        "vlog": "Vlog — build CapCut draft，你在 GUI 加 caption / 花字（如要）/ Export",
-        "food": "食記 — build CapCut draft，你在 GUI 加 caption / 店家資訊 outro / 花字",
-        "diy": "DIY — build CapCut draft，你在 GUI fine-tune",
-        "reflective": "Reflective — build CapCut draft，你在 GUI fine-tune",
+        "teaching": "教學長片 — 雙語字幕、螢幕示範、章節與證據鏡頭均寫入 v4 plan",
+        "vlog": "Vlog — caption、節奏、地點卡與花字 opt-in 均寫入 v4 plan",
+        "food": "食記 — 菜品對位、店家資訊 outro 與原聲節點均寫入 v4 plan",
+        "diy": "DIY — 步驟、close-up 與安全提示均寫入 v4 plan",
+        "reflective": "Reflective — 留白、J/L cut 與克制字卡均寫入 v4 plan",
     }
-    sub = sub_flows.get(content_type, f"{content_type or 'unknown'} — build CapCut draft (generic)")
+    sub = sub_flows.get(content_type, f"{content_type or 'unknown'} — generic Editkin v4 plan")
 
     return (
-        f"Path CapCut-Build",
-        f"{n} clips / {total_dur:.0f}s — {sub} (M64: 全 type 一律 CapCut)"
+        "Path Editkin-v4",
+        f"{n} clips / {total_dur:.0f}s — {sub}; audit → atomic apply → render → receipts"
     )
 
 
@@ -209,7 +204,7 @@ def should_use_flower_text(content_type: str = None, user_explicit: bool = False
     """M59 v2 (2026-05-25 用戶簡化): basic preset is universal default.
 
     花字 ONLY when user_explicit=True (user 明說「我要花字」).
-    教學 / 旅遊 / Demo / DIY 統一 default basic preset 剪映团子。
+    教學 / 旅遊 / Demo / DIY 統一 default basic preset Huninn（繁中全字集）。
 
     Args:
         content_type: 留參數 backward compat (現已不參與決策)
@@ -227,7 +222,7 @@ def recommend_caption_style(content_type: str = None, layout: str = "portrait",
     Returns: {
         "use_flower_text": bool,
         "preset_name": str,
-        "font": str,  # '剪映团子' (CapCut bundled — cross-format consistent)
+        "font": str,  # project-owned font family
         "y_position": str,  # ffmpeg expr — 'h-200' (landscape lower-third) / '380' (portrait upper)
         "size_hint": int,
     }
@@ -242,10 +237,11 @@ def recommend_caption_style(content_type: str = None, layout: str = "portrait",
     return {
         "use_flower_text": user_wants_flower,  # only True if user explicit
         "preset_name": "white_outline_with_box",  # basic preset 全 type 通用
-        "font": "剪映团子",  # cross-format consistent
+        "font": "Huninn",  # project-owned, Traditional-Chinese-safe
+        "font_asset": "assets/fonts/_active/Huninn-Regular.ttf",
         "y_position": y_pos,
         "size_hint": size,
-        "note": "User 可在 CapCut 內手動 fine-tune 字體 — basic preset 只是 starting point",
+        "note": "Editkin v4 command 可調字體/位置/色彩；變更必進 plan 並產生新 receipt",
     }
 
 

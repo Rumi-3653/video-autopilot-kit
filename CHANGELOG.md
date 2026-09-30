@@ -1,3 +1,176 @@
+## v0.23.0 (2026-08-27)
+
+### Architecture cleanup and public release closure
+
+- Removed every severe Cleanup finding from the canonical Skill without
+  raising thresholds: publishing CLI, Shorts validation and tracked-graphics
+  presentation/rendering now have named modules behind compatibility facades.
+- Preserved byte-for-byte rendered video and alpha output while reducing the
+  tracked-graphics facade from 1,426 to 540 lines and its draw method from 228
+  lines to a two-line delegation boundary.
+- Reduced the Shorts gate from 1,005 to 803 lines and its main gate function
+  from 268 to 27 lines, with equivalent reports across the regression corpus.
+- Removed duplicated craft-reference prologues, repaired local navigation and
+  kept private production lessons outside the redistributable package.
+- Hardened private-to-public transformation so both workspace and release
+  manifests are resolved without an undefined compatibility symbol.
+- Added closed-world direct-file inventories for the canonical root, long-form,
+  silent-vlog, drama, knowledge, agent and reference trees. Every source is
+  explicitly derived, public-owned or private; additions, removals, overlaps
+  and changed public-owned analogue pins block sync. Private filenames and
+  exclusion reasons remain in one canonical-only control file, while the public
+  receipt retains aggregate private counts only.
+- Added a release-wide semantic privacy gate plus 68 deterministic high-risk
+  sanitizers. Dated raw feedback, location/GPS outcomes, local project IDs,
+  creator metrics, credentials, email and nonportable paths now fail closed.
+- Removed the personal runtime review-actor allowlist. Public installations now
+  use `VIDEO_AUTOPILOT_REVIEW_ACTORS`, default to no authorized actor, and keep
+  subjective review explicitly configured and human-owned.
+- Split the canonical synchronizer into inventory, renderer, transform and
+  support modules. The 265-file closed-world sync now includes deterministic
+  creator-neutral renderers for b-roll QA and the optional editorial bridge,
+  seeds eleven public-kit-owned files into fresh staging, and commits a receipt
+  binding 264 canonical UTF-8/LF output hashes plus canonical
+  inventory/public-owned evidence. Receipt verification strips a UTF-8 BOM
+  and normalizes CRLF/CR to LF, matching release payload bytes across Windows,
+  macOS and Linux checkouts.
+  A dedicated `release_integrity.py` boundary now re-hashes every receipt-owned
+  file from the exact staged ZIP payload and rejects unsupported receipt
+  semantics, count/path/hash drift,
+  symlinks, Windows junctions and other reparse-point aliases before traversal
+  or mutation. Boundary errors expose only package-relative paths.
+  The standalone bootstrap now materializes the complete two-module updater
+  runtime. Missing or corrupt local updater files fall back to the verified
+  archive. Same-version drift reports `REPAIR_AVAILABLE`; auto mode preserves
+  the confirmation gate, while an explicit apply repairs index-proven drift.
+  The receipt detects stale or accidental sync drift; it is not an external
+  signature against an attacker able to modify both the verifier and receipt.
+- Made updater backup transaction IDs collision-resistant at sub-second speed,
+  so immediate install/upgrade sequences cannot reuse the same backup folder.
+- Canonicalized a requested install root against its already-resolved parent,
+  so safe updater checks work under GitHub runner junctions and macOS `/var`
+  aliases without weakening link/reparse-point containment.
+- Hardened CI and tagged releases with architecture, documentation and
+  reproducibility gates; a release tag must point at the exact remote `main`
+  commit before GitHub assets can be published.
+- Added one pinned Python media-runtime contract for Pillow, NumPy and headless
+  OpenCV contrib/CSRT. CI and tagged releases now install and probe that same
+  contract plus ffmpeg/ffprobe on every supported OS/Python matrix, with UTF-8
+  process output enforced on Windows instead of crashing on valid CJK audit
+  messages. macOS CJK probing now avoids reserved UI fonts that Pillow cannot
+  render and fails safely when only an incompatible collection is present.
+  Linux CI/release runners now install and probe Noto CJK explicitly instead
+  of assuming a desktop image already contains a redistributable CJK font.
+
+### Imagegen-first material system
+
+- Upgraded the filter library to 38 reusable grade, temporal, transition and
+  subject-matte presets, including material-backed torn paper, film burn, ink,
+  prism, Xerox/halftone and Japanese washi treatments.
+- Added a hard Imagegen gateway: a missing semantic bitmap, texture, matte,
+  plate or fixed visual now emits `IMAGEGEN_REQUIRED`; generic icons,
+  gradients, blobs and procedural noise may not impersonate premium artwork.
+- Added an approval-gated material resolver. Newly generated assets are
+  candidate previews only until creator review; production selection fails
+  closed to a clean hold/cut instead of reusing an obsolete or ugly asset.
+- Preserved the truth boundary: receipts, prices, addresses, real products,
+  locations and other factual proof require verified source media and may not
+  be synthesized.
+
+## v0.22.0 (2026-08-21)
+
+### Unified filter library
+
+- Added one registry for 34 reusable grade, temporal, transition and
+  subject-matte filters across long-form, Shorts and Reels.
+- Added real frame-addressable renderers for torn-paper reveals, halftone rip,
+  ink bleed, film burn, lens blur, chromatic whip and other motivated effects.
+- Kept color at the source-before-graphics stage, prohibited LUT stacking and
+  required an editor-verified matte for every subject-only filter.
+- Added editor-style contact sheets, a labeled motion showcase, fail-closed
+  transition evidence, quality-corpus regressions and clean-install tests.
+- Added project/public knowledge path compatibility and a visual-style facade
+  so the new system does not turn the top-level visual director into an
+  architecture hotspot.
+
+## v0.21.2 (2026-08-21)
+
+### True-recut receipts and semantic overlays
+
+- Added frozen editorial fingerprints for source ranges, shot order, captions,
+  opening promise, visual language and effect decisions. A re-encode with no
+  material editorial change now fails closed as `FAKE_RECUT_BLOCKED`.
+- Added latest-runtime receipts so stale renderers, templates and masters cannot
+  silently replace a current delivery.
+- Retired the generic food frame and require every automatic overlay to declare
+  a semantic target and functional contract. Informational location chips now
+  keep their own safe-area style instead of being downgraded to body captions.
+- Split Beyblade top authenticity from stadium/launcher authenticity: comparison
+  content may honestly label replica tops, while unknown public-facing equipment
+  stops at an explicit authenticity review gate.
+- Added an immutable creator-withdrawal ledger. Withdrawn unpublished renders
+  are excluded from discovery, audits and READY sync without deleting the media
+  or falsely turning a gear-specific concern into a ban on replica-top content.
+- Sanitized the public learning state to active generalized rules only; private
+  review quotes, project names, analytics and contradiction evidence remain local.
+- Expanded release-readiness navigation and exclusions so generated smoke-test
+  copies are not mistaken for canonical source files.
+- Actually version the cross-platform CI and tag-triggered release workflows.
+  v0.21.1 documented them, but `.github/` was still ignored and the workflows
+  never reached the remote repository; v0.21.2 corrects that false release claim.
+
+## v0.21.1 (2026-08-20)
+
+### Release automation repair
+
+- Publish the previously local-only GitHub CI and release workflows so every
+  tagged release is tested on Windows, macOS and Linux before assets are built.
+- Keep FFmpeg, ffprobe, OpenCV, Pillow and browser/SVG standards as reusable
+  low-level engines; the editing schema, timeline, components, adapters, routing,
+  QA and migration layer remain self-authored.
+
+## v0.21.0 (2026-08-20)
+
+### Self-authored programmatic motion runtime
+
+- Added a global integer-frame composition schema and compiler for Shorts,
+  Reels and long-form projects across every topic route.
+- Added self-authored component animation, browser seek and vector/SVG adapters;
+  FFmpeg, OpenCV, Pillow and browser standards remain low-level engines only.
+- Added evidence-gated tracked telemetry, photographed-object black-to-colour
+  diagonal sheen and foreground/background parallax hard-cut routes.
+- HyperFrames and Remotion remain capability benchmarks only: neither is an
+  installed runtime dependency or a project source format.
+- Split tracked-graphics validation and roto sequence construction into audited
+  modules, removing the final severe source-health findings.
+
+### Unattended fail-closed editing and one creator review queue
+
+- Added reversible pre-render downgrades for effects, transitions, 3D routes and
+  unknown input transforms that lack production evidence.
+- Added machine-only coverage scoring with an explicit `CREATOR_REVIEW_REQUIRED`
+  boundary; automation can never certify taste or authorize public publishing.
+- Added an atomic, SHA-keyed and concurrent-writer-safe central review queue with
+  idempotent reruns and superseded-revision history.
+- Wired the standard into both Shorts and long-form delivery, system health,
+  Quality-95 architecture acceptance and the managed public upgrade package.
+- Preserved user media, profiles, outcomes, unknown files and creator-only review.
+
+## v0.20.0 (2026-08-20)
+
+### 千萬剪輯雙基準、盲測與可信效果證據
+
+- Added one diagnostic compiler that combines MrBeast information craft with
+  影視颶風 cinematic craft while keeping clarity, continuity and truth above spectacle.
+- Added a fixed 24-project editorial-parity harness with calibration, regression,
+  blind-holdout splits, per-artifact hashes and source-leakage checks.
+- Hardened effect promotion: three real-footage shots across two domains now need
+  hash-verified source/render/frame-QA/review artifacts, measured assertions and
+  creator approval before `VERIFIED_AUTO`.
+- Fixed root-level `**/` Cleanup exclusions and shipped the calibrated evaluator
+  with the public kit; `--quiet` R&D output remains separately persisted.
+- Preserved non-destructive upgrade, rollback and user-media protection contracts.
+
 ## v0.18.0 (2026-08-13)
 
 ### Evidence-backed MrBeast production source map

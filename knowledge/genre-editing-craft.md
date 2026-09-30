@@ -1,9 +1,9 @@
 # 六領域剪輯語法（2026-08-06 六路網研入庫）
 
-> 來源等級：**📚 網研多來源交叉**（低於 📏 自家 teardown 實測一級）。單一來源說法各段已標註。
+> 來源等級：**📚 網研多來源交叉**（低於 📏 專案 teardown 實測一級）。單一來源說法各段已標註。
 > 產出流程：6 個並行研究 agent × 4-8 輪 WebSearch（中英雙語）× 真實來源清單（禁編造）。
-> **升級路徑**：creator 丟該領域樣本到 `<samples>/` → `teardown.py` 實測 → 該節升 📏。
-> 位階：本檔服從所有 creator 裁決（S-R 讀得完/一稿三發/M9/M10/S-P）——衝突時裁決贏。
+> **升級路徑**：把已授權的領域樣本放入 `<samples>/` → `teardown.py` 實測 → 該節升 📏。
+> 位階：本檔是可校準基線；若與公開安全規則、專案已核准 profile 或當輪真人審片衝突，以較高階且有證據的規則為準。
 
 ---
 
@@ -20,7 +20,7 @@
 刀速：每 2-3 秒一刀，畫面每 ≤2.5 秒要有變化（刀/縮放/新字幕擇一）。長度：集錦 15-30s（完播率 70-85% 最高）；快節奏射擊（Valorant/Apex）15-30s 極簡鋪陳；MOBA 30-60s 走「局面+開打+結果」；敘事型 60-90s（完播僅 40-55%，用故事換互動率）。TikTok 演算法在 3/10/20 秒三個 checkpoint 評估，完播 ≥75% 才大量派發（以上具體數字主要來自 Clypse 單一來源，量級與中文圈 15-60s 說法一致）。剪輯時間一半砸在前 3 秒——中英兩獨立來源同講。
 
 ### 字幕
-首幀 hook 字：4-7 字、大字、高對比，放上下安全區、不擋準星/擊殺 feed/血條。字幕雙功能（DOR）：①交代情境（角色/武器/局面，一句就好）②節奏強調（擊殺數、驚嘆詞卡拍點彈出）。實況切條：全程 AI 逐字字幕再人工校對——沒字幕的切條原創度會被判低。上色：白字為主，只給結果詞/數字上色（接 creator white-first 鐵則）。梗字卡（「？？？」「壞了」「他急了」）只在反應瞬間閃 0.5-1 秒，當音效用不當旁白用。
+首幀 hook 字：4-7 字、大字、高對比，放上下安全區、不擋準星/擊殺 feed/血條。字幕雙功能（DOR）：①交代情境（角色/武器/局面，一句就好）②節奏強調（擊殺數、驚嘆詞卡拍點彈出）。實況切條：全程 AI 逐字字幕再人工校對——沒字幕的切條原創度會被判低。上色：公開基線採白字為主，只給結果詞/數字上色；若專案有通過對比度檢查的字幕 palette，則以 active profile 為準。梗字卡（「？？？」「壞了」「他急了」）只在反應瞬間閃 0.5-1 秒，當音效用不當旁白用。
 
 ### 結構
 30s 集錦型：0-2s 爆點前置（最炸畫面+hook 大字）→ 2-5s 最小情境（一句字幕交代局面）→ 5-20s 加速鋪墊（每 2-3s 一刀，刪光走路/搜物資/重生/讀取）→ 20-27s 高潮卡 BGM drop（zoom punch+impact 音效）→ 27-30s 停在 impact 秒收（擊殺回饋/勝利畫面/實況主反應），尾幀=首幀做無縫循環（觀眾平均多看 2-3 遍）。60-90s 敘事型：懸念 hook → setup → 張力升級（每段小 payoff 接新鉤）→ 大 payoff → 反應收尾。切條型：金句/笑點前置 → 前因 → 完整梗 → 笑聲落點收。
@@ -280,8 +280,6 @@ DIY 是「收藏型」內容——收藏權重＞讚。主 CTA：「收藏這支
 - 承諾沒兌現：開頭喊『30 秒學會』結尾沒再秀一次成品，完播率與信任雙殺
 
 ### 來源（19）
-- https://www.capcut.com/create/short-form-video-hooks-first-3-second-patterns
-- https://www.capcut.com/create/short-form-video-algorithm-changes-2026
 - https://miraflow.ai/blog/youtube-shorts-best-practices-2026-complete-guide
 - https://www.opus.pro/blog/ideal-youtube-shorts-length-format-retention
 - https://www.shortimize.com/blog/youtube-shorts-retention-rate
@@ -321,7 +319,7 @@ DIY 是「收藏型」內容——收藏權重＞讚。主 CTA：「收藏這支
 0-1s 首幀三層 hook（畫面+字卡+第一句）→ 1-3s 展開承諾或結果前置 → 3s 起主體：每 1.5-2s 一視覺變化、每 8-12s 一 pattern interrupt、riser 從轉折前 1-2 秒開始推 → reveal 幀 = riser 頂點 → 最後 2-3s 二選一：(A) CTA 字卡收尾，或 (B) 尾幀直接無縫接回首幀做 loop（<15s 片優先選 B，rewatch 讓留存破 100% 進推薦層）。多段故事片：每 5-8 秒一張章節字卡硬切推進（vortexxcel，單一來源）。
 
 ### 剪輯手法
-- Speed ramp：0.5x 撐半秒→瞬跳 2x，卡在節拍或動作頂點；源檔 60fps、CapCut 曲線模式+Optical Flow 補幀；先鋪音軌讓節拍點顯示在曲線編輯器裡再拉
+- Speed ramp：0.5x 撐半秒→瞬跳 2x，卡在節拍或動作頂點；源檔 60fps、Editkin time-remap curve + optical-flow receipt；先鋪音軌讓節拍點顯示在曲線編輯器裡再拉
 - Zoom punch：關鍵詞出口瞬間 120-200% 推近臉或重點物，0.2-0.4 秒完成，疊低頻 punch/thud 音效
 - Whip pan：兩鏡頭同方向同速甩、刀藏在模糊裡、疊 whoosh；直式片用水平甩（垂直甩造成不適感，多來源）
 - Match cut：前後鏡頭主體形狀/位置對齊硬切，專用於 before-after、換裝、換地點
@@ -342,7 +340,6 @@ DIY 是「收藏型」內容——收藏權重＞讚。主 CTA：「收藏這支
 
 ### 來源（29）
 - https://clippie.ai/blog/video-editing-techniques-creators-2026
-- https://arwriterai.com/en/blog/best-capcut-effects-transitions-boost-views-2026/
 - https://becreatives.co/tiktok-video-editing/
 - https://vortexxcel.com/tiktok-editing-trends-2026/
 - https://www.opus.pro/blog/youtube-shorts-hook-formulas
@@ -359,8 +356,6 @@ DIY 是「收藏型」內容——收藏權重＞讚。主 CTA：「收藏這支
 - https://www.opus.pro/blog/best-text-animation-packs-captions-titles
 - https://nofilmschool.com/how-to-do-a-whip-pan
 - https://www.premiumbeat.com/blog/create-seamless-transitons-whip-pan/
-- https://capcutguide.com/capcut-velocity-edit/
-- https://filmora.wondershare.com/video-editing-tips/speed-ramp-capcut.html
 - https://aibrify.com/blog/short-form-video-editing-captions-b-roll-guide
 - https://aibrify.com/blog/youtube-shorts-retention-curve-playbook
 - https://schedulala.com/blog/youtube-shorts-editing-tips-pro-techniques

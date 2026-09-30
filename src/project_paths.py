@@ -13,12 +13,17 @@ from pathlib import Path
 
 
 MANIFEST_NAMES = ("AUTOPILOT_MANIFEST.json", "release-manifest.json")
+MANIFEST_NAME = MANIFEST_NAMES[0]
 ROOT_ENV_VARS = ("VIDEO_AUTOPILOT_ROOT", "VIDEO_KIT_PROJECT_ROOT", "HAO_AUTOPILOT_ROOT")
 ROOT_REGISTRY = Path.home() / ".codex" / "hao_autopilot_root.json"
 
 
+def _has_manifest(path: Path) -> bool:
+    return any((path / name).is_file() for name in MANIFEST_NAMES)
+
+
 def _looks_like_root(path: Path) -> bool:
-    return any((path / name).is_file() for name in MANIFEST_NAMES) or (
+    return _has_manifest(path) or (
         (path / ".claude" / "skills").is_dir() and (path / "assets").is_dir()
     )
 
@@ -39,16 +44,33 @@ def discover_project_root(start: str | os.PathLike | None = None, *, required: b
         seeds.append(Path(start))
     seeds.extend((Path.cwd(), Path(__file__)))
     seen: set[Path] = set()
+    user_home = Path.home().resolve()
     for seed in seeds:
         seed = seed.expanduser().resolve()
         if seed.is_file():
             seed = seed.parent
+        manifest_matches: list[Path] = []
+        structural_matches: list[Path] = []
         for candidate in (seed, *seed.parents):
             if candidate in seen:
                 continue
             seen.add(candidate)
-            if _looks_like_root(candidate):
-                return candidate
+            if _has_manifest(candidate):
+                manifest_matches.append(candidate)
+            elif candidate != user_home and _looks_like_root(candidate):
+                structural_matches.append(candidate)
+        if manifest_matches:
+            # A distributable video-autopilot-kit can live inside the actual
+            # operational workspace.  Both have manifests, but videos,
+            # publishing state and review receipts belong to the enclosing
+            # workspace.  An explicit environment override above remains the
+            # way to select a nested workspace intentionally.
+            return manifest_matches[-1]
+        if structural_matches:
+            # Structural detection is only a legacy fallback.  Prefer its
+            # nearest match so a broad user directory containing unrelated
+            # ``.claude`` and ``assets`` folders cannot capture a project.
+            return structural_matches[0]
 
     # Installed skills usually live outside the video workspace.  Keep the
     # machine-specific root in user config, never in production source.
@@ -86,15 +108,6 @@ def video_path(*parts: str, root: str | os.PathLike | None = None) -> Path:
     return project_path("videos", *parts, root=root)
 
 
-def capcut_drafts_root() -> Path:
-    override = os.environ.get("CAPCUT_DRAFTS_ROOT")
-    if override:
-        return Path(override).expanduser().resolve()
-    local_app_data = os.environ.get("LOCALAPPDATA")
-    base = Path(local_app_data).expanduser() if local_app_data else Path.home() / "AppData" / "Local"
-    return base / "CapCut" / "User Data" / "Projects" / "com.lveditor.draft"
-
-
 def is_within(path: str | os.PathLike, root: str | os.PathLike) -> bool:
     candidate = Path(path).expanduser().resolve()
     boundary = Path(root).expanduser().resolve()
@@ -112,12 +125,24 @@ def self_test() -> None:
             os.environ.pop(name, None)
         with tempfile.TemporaryDirectory(prefix="hao-paths-") as temp:
             root = Path(temp)
-            (root / MANIFEST_NAMES[0]).write_text("{}", encoding="utf-8")
-            nested = root / ".claude" / "skills" / "x"
+            workspace = root / "workspace"
+            (workspace / MANIFEST_NAME).parent.mkdir(parents=True)
+            (workspace / MANIFEST_NAME).write_text("{}", encoding="utf-8")
+            nested = workspace / ".claude" / "skills" / "x"
             nested.mkdir(parents=True)
-            assert discover_project_root(nested) == root.resolve()
-            assert is_within(root / "assets" / "x", root)
-            assert not is_within(root.parent, root)
+            assert discover_project_root(nested) == workspace.resolve()
+            assert is_within(workspace / "assets" / "x", workspace)
+            assert not is_within(workspace.parent, workspace)
+
+            kit = workspace / "video-autopilot-kit"
+            (kit / MANIFEST_NAME).parent.mkdir(parents=True)
+            (kit / MANIFEST_NAME).write_text("{}", encoding="utf-8")
+            assert discover_project_root(kit / "src") == workspace.resolve()
+
+            standalone = root / "fresh-clone"
+            standalone.mkdir()
+            (standalone / MANIFEST_NAME).write_text("{}", encoding="utf-8")
+            assert discover_project_root(standalone / "src") == standalone.resolve()
     finally:
         for name, value in saved.items():
             if value is None:

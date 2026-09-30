@@ -2,335 +2,207 @@
 """Synchronize redistributable Video Autopilot sources into the public kit.
 
 The canonical workspace may contain user media, analytics, generated previews,
-private preferences and machine paths.  This script uses an explicit allowlist,
-copies text only, and fails when known privacy tokens survive the transformation.
-It is intentionally deterministic so release preparation does not depend on a
-maintainer remembering individual files.
+private preferences and machine paths. This deterministic synchronizer uses a
+closed-world inventory, text-only copies, and privacy preflight transforms.
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import re
+import stat
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-
-ROOT_MODULES = (
-    "aesthetic_score.py", "architecture_gate.py", "art_direction.py", "asset_catalog.py",
-    "asset_index_migration.py", "asset_license_governance.py", "asset_memory.py",
-    "asset_registry.py", "asset_registry_shared.py", "asset_selection.py", "asset_workshop.py",
-    "av_util.py", "vfx_keyer.py",
-    "camera_transition_director.py", "caption_director.py", "challenge_hud.py",
-    "channel_tracker.py", "color_calibration_lab.py", "context_router.py",
-    "domain_broll_pack.py", "domain_taxonomy.py", "drama_autopilot.py",
-    "design_system_v6.py", "knowledge_lifecycle.py", "motion_asset_pack.py",
-    "mrbeast_editing_system.py", "mrbeast_source_map.py", "three_d_system.py",
-    "motion_renderers.py", "outcome_learning.py", "project_kernel.py",
-    "project_quality_95.py",
-    "project_paths.py", "publishing_copy.py", "publish_contract.py", "publish_hub.py",
-    "publish_hub_layout.py", "publish_hub_ops.py", "quality_95.py", "quality_corpus.py",
-    "remix_planner.py", "render_caption_showcase.py", "review_loop.py",
-    "shorts_autopilot.py", "shorts_delivery.py", "skill_sync.py",
-    "storage_lifecycle.py", "storage_optimizer.py", "asset_usage.py", "taste_model.py",
-    "teardown.py", "thumbnail_algorithm_score.py", "tracked_graphics.py",
-    "template_compiler.py", "mediastorm_craft.py",
-    "tracked_typography.py", "visual_director.py", "visual_master.py",
-    "visual_plan_support.py", "visual_profiles.py",
+from public_privacy_sanitizer import (
+    PUBLIC_FIXTURE,
+    SANITIZERS,
+    assert_public_text_safe,
+    contains_private_identity,
+    generalize_private_identity,
+    sanitize_public_text,
 )
-
-LONGFORM_MODULES = (
-    "asset_forge.py", "audio_chain.py", "brand_templates.py", "color_workflow.py",
-    "delivery.py",
-    "emphasis_overlays.py", "fx_lib.py", "gate_core.py", "grade_calibrate.py",
-    "grade_gate.py", "grade_lib.py", "music_engine.py", "pace_gate.py",
-    "plan_gate.py", "proof_stage.py", "screen_clean.py", "script_gate.py",
-    "shorts_gate.py", "thumb_template.py", "transitions.py", "video_handlers.py",
-    "word_captions.py", "LONGFORM_PIPELINE.md",
+from public_skill_skeleton import render_public_skill
+from public_sync_inventory import (
+    CLEANUP_HELPER_FILES,
+    DRAMA_MODULES,
+    KNOWLEDGE_FILES,
+    LONGFORM_MODULES,
+    PRIVATE_PUBLIC_FILES,
+    PUBLIC_OWNED_PATHS,
+    PUBLIC_AUDIT_EXCLUDES,
+    REFERENCE_FILES,
+    ROOT_MODULES,
+    SANITIZED_KNOWLEDGE_FILES,
+    SILENT_VLOG_MODULES,
+    SYNC_RECEIPT_PATH,
+    WORKFLOW_SKILL_FILES,
+    canonical_receipt_shape_errors,
+    public_destination_required_paths,
+    self_test_public_inventory,
+    sync_expected_output_paths,
+    validate_canonical_inventory,
+    validate_public_destination,
 )
-
-SILENT_VLOG_MODULES = (
-    "__init__.py", "asset_scanner.py", "audit.py", "audit_report.py",
-    "bright_card_e2e.py", "checklists.py", "constants.py", "content_routing.py",
-    "effects.py", "frame_audit.py", "helpers.py", "pipeline.py",
-    "quality_check.py", "quality_check_corpus.py", "routing.py", "scene_audit.py",
-    "screen_rec_cleaner.py", "shorts_audio.py", "shorts_captions.py",
-    "shorts_template.py", "shorts_vertical.py", "text_overlay.py", "verify.py",
-    "voice_profiles.json",
+from public_sync_renderers import (
+    render_public_broll,
+    render_public_editorial_templates,
+    self_test_public_renderers,
 )
-
-DRAMA_MODULES = (
-    "__init__.py", "editor.py", "planner.py", "schema_validation.py",
-    "schema_validation_corpus.py", "store.py", "tasks.py",
+from public_sync_support import (
+    PUBLIC_KNOWLEDGE_SANITIZERS,
+    _assert_public_knowledge_safe,
+    _copy_public_autopilot_config,
+    _copy_public_cleanup_config,
+    _copy_public_knowledge_json,
+    _copy_public_knowledge_state,
+    _genericize_creator_labels,
+    _public_planes,
+    _public_required_paths,
+    _public_src_path,
+    _remove_private_public_files,
+    _sanitize_aesthetic_standard,
+    _sanitize_color_grading_profiles,
+    _sanitize_design_reference_dna,
+    _sanitize_thumbnail_standard,
+    _self_test_public_privacy,
+    _unexpected_private_public_files,
+    _write_public_manifest,
 )
+from public_sync_transforms import MODULE_REPLACEMENTS, PRIVACY_PATTERNS, REPLACEMENTS
 
-KNOWLEDGE_FILES = (
-    "aesthetic_standard.json", "asset_license_overrides.json",
-    "asset_license_policy.json", "camera_color_profiles.json",
-    "color_grading_profiles.json", "design_reference_dna.json", "design_trend_radar.json",
-    "state.json",
-    "publishing_copy_playbooks.json", "quality_corpus.json",
-    "thumbnail_algorithm_standard.json", "topic_research_catalog.json",
-    "mediastorm_craft_benchmark.json", "mrbeast_effect_source_map.json",
-)
 
-REFERENCE_FILES = (
-    "ai-evidence-canvas.md", "asset-intelligence-hub.md", "asset-workshop.md", "autopilot-modes.md",
-    "benchmark-effect-parity.md", "bright-editorial-template-system.md",
-    "calibration-learning-and-license.md",
-    "camera-transition-and-value-visualization.md", "caption-art-direction.md",
-    "cinematic-wave-and-domain-grammar-2026.md",
-    "color-science-and-visual-master.md", "craft-index.md",
-    "editing-craft-fundamentals.md", "editing-master-techniques.md",
-    "editing-techniques-2026.md", "editing-wave5-finecut-2026.md",
-    "editing-wave6-2026.md", "genre-copy-grammar-2026.md",
-    "genre-editing-craft-2026.md", "hao-aesthetic-standard.md",
-    "knowledge-lifecycle.md", "motion-asset-library.md",
-    "mrbeast-and-yingshi-benchmark.md", "mrbeast-production-source-map.md", "niche-editing-grammar.md",
-    "niche-fonts-colors.md", "publish-hub-and-remix.md", "quality-95-system.md",
-    "script-retention-2026.md", "shorts-mastery-2026.md",
-    "shorts_reels_2026_best_practices.md", "storage-lifecycle.md",
-    "thumbnail-algorithm-score.md", "token-budget-system.md",
-    "tracked-typography-and-challenge-ledger.md",
-    "design-reference-dna-v6.md", "three-d-and-subject-fx.md",
-    "visual-art-direction-2026.md", "competitor-vertical-teardown-2026.md",
-    "template-compiler-v2.md", "mediastorm-craft-system.md",
-    "architecture-foundation-v6-3.md",
-)
+OUTPUT_HASH_SEMANTICS = "sha256:utf8-bom-stripped:lf-normalized"
 
-PRIVACY_PATTERNS = (
-    re.compile(r"C:[\\/]Users[\\/]Hao0321", re.I),
-    re.compile(r"D:[\\/]Hao0321_YT_Claude", re.I),
-    re.compile("codex-remote-" + "attachments", re.I),
-    re.compile(r"AppData[\\/]Local[\\/]Temp", re.I),
-)
 
-REPLACEMENTS = (
-    (re.compile(r"C:/Users/Hao0321/\.codex/skills/hao-voice/hao-voice\.md", re.I),
-     "~/.codex/skills/hao-voice/hao-voice.md"),
-    (re.compile(r"D:\\skills_social\\social-post\\references\\youtube\.md", re.I),
-     "the configured social-post evidence ledger"),
-    (re.compile(r"Path\(r?[\"']D:\\Hao0321_YT_Claude\\videos\\_INBOX\\[^\"']+[\"']\)"),
-     'Path("<project-root>/videos/_INBOX/<format>/<content-id>")'),
-    (re.compile(r"Hao Visual Master"), "Visual Master"),
-    (re.compile(r"Hao Aesthetic Standard"), "Creator Aesthetic Standard"),
-    (re.compile(r"\[?`?yt-algorithm-mastery/references/cross-platform-truth-2026\.md`?\]?\(\.\./\.\./yt-algorithm-mastery/references/cross-platform-truth-2026\.md\)"),
-     "[shorts_reels_2026_best_practices.md](shorts_reels_2026_best_practices.md)"),
-)
+def _path_entry_metadata(path: Path):
+    """Return no-follow metadata, or ``None`` only when the entry is absent."""
+    try:
+        return path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        # An existing but unreadable entry is not safe to traverse.  The
+        # caller deliberately reports a generic rule rather than the OS error,
+        # because an error can contain a resolved private machine path.
+        return False
 
-MODULE_REPLACEMENTS = {
-    "project_paths.py": (
-        (re.compile(r'MANIFEST_NAME = "AUTOPILOT_MANIFEST\.json"'),
-         'MANIFEST_NAMES = ("AUTOPILOT_MANIFEST.json", "release-manifest.json")'),
-        (re.compile(r'ROOT_ENV_VARS = \("HAO_AUTOPILOT_ROOT", "VIDEO_KIT_PROJECT_ROOT"\)'),
-         'ROOT_ENV_VARS = ("VIDEO_AUTOPILOT_ROOT", "VIDEO_KIT_PROJECT_ROOT", "HAO_AUTOPILOT_ROOT")'),
-        (re.compile(r'def _looks_like_root\(path: Path\) -> bool:\n    return \(path / MANIFEST_NAME\)\.is_file\(\) or \(\n        \(path / "\.claude" / "skills"\)\.is_dir\(\) and \(path / "assets"\)\.is_dir\(\)\n    \)'),
-         'def _looks_like_root(path: Path) -> bool:\n    return any((path / name).is_file() for name in MANIFEST_NAMES) or (\n        (path / ".claude" / "skills").is_dir() and (path / "assets").is_dir()\n    )'),
-        (re.compile(r'f"Cannot find \{MANIFEST_NAME\}; run inside the workspace or set HAO_AUTOPILOT_ROOT\."'),
-         'f"Cannot find a project manifest; run inside the workspace or set VIDEO_AUTOPILOT_ROOT."'),
-        (re.compile(r'\(root / MANIFEST_NAME\)\.write_text'),
-         '(root / MANIFEST_NAMES[0]).write_text'),
-    ),
-    "project_kernel.py": (
-        (re.compile(r'Manifest-driven control plane for the Hao video autopilot\.'),
-         'Manifest-driven control plane for Video Autopilot.'),
-        (re.compile(r'from project_paths import MANIFEST_NAME, discover_project_root'),
-         'from project_paths import MANIFEST_NAMES, discover_project_root'),
-        (re.compile(r'path = workspace / MANIFEST_NAME'),
-         'path = next((workspace / name for name in MANIFEST_NAMES\n'
-         '                 if (workspace / name).is_file()), workspace / MANIFEST_NAMES[0])'),
-        (re.compile(r'if sync\["status"\] != "GREEN":\n        errors\.append\("installed skill copies drift from project canon"\)'),
-         'if sync["status"] != "GREEN":\n'
-         '        warnings.append("installed skill copy is absent or differs; run project_kernel.py sync apply")'),
-        (re.compile(r'assert manifest\["architecture_version"\] == "6\.2"'),
-         'assert manifest["architecture_version"] == "6.2"'),
-        (re.compile(r'description="Hao Autopilot manifest control plane"'),
-         'description="Video Autopilot manifest control plane"'),
-    ),
-    "project_quality_95.py": (
-        (re.compile(r'str\(ROOT / "\.claude" / "skills" / "capcut-agent-ops" /\n\s*"capcut_helpers" / "delivery_qa\.py"\)'),
-         'str(HERE / "capcut_helpers" / "delivery_qa.py")'),
-        (re.compile(r'ROOT / "\.claude" / "skills" / "capcut-agent-ops" /\n\s*"capcut_helpers" / "delivery_qa\.py"'),
-         'HERE / "capcut_helpers" / "delivery_qa.py"'),
-        (re.compile(r'"Hao 人工時間碼審片閉環"'), '"創作者人工時間碼審片閉環"'),
-        (re.compile(r'"pairwise_feature_elo" in \(HERE / "knowledge" / "taste_model\.json"\)\.read_text\(encoding="utf-8"\)'),
-         '"pairwise aesthetic preference" in sources["taste"]'),
-        (re.compile(r'"Every video still requires QUALITY_95\.json plus Hao-owned timestamped review\."'),
-         '"Every video still requires QUALITY_95.json plus creator-owned timestamped review."'),
-        (re.compile(r'由 Hao 完成時間碼審片'), '由創作者完成時間碼審片'),
-        (re.compile(r'commands\["longform"\]\["ok"\] and\n\s*all\(token in sources\["long"\] for token in \("longform_evidence", "create_review_bundle"\)\)'),
-         'commands["longform"]["ok"] and "final_delivery_qa" in sources["long"]'),
-        (re.compile(r'"pairwise aesthetic preference" in sources\["taste"\]'),
-         '"add_comparison" in sources["taste"]'),
-        (re.compile(r'doctor\.get\("sync"\), critical=True\),'),
-         'doctor.get("sync")),'),
-    ),
-    "knowledge_lifecycle.py": (
-        (re.compile(r'DEFAULT_STATE = SKILL_ROOT / "knowledge" / "state\.json"'),
-         'DEFAULT_STATE = SKILL_ROOT.parent / "knowledge" / "runtime" / "state.json"'),
-        (re.compile(r'DEFAULT_VIDEO_LOG = SKILL_ROOT / "video_log\.md"'),
-         'DEFAULT_VIDEO_LOG = SKILL_ROOT.parent / "data" / "video_log.md"'),
-        (re.compile(r'DEFAULT_VIDEO_ARCHIVE = SKILL_ROOT / "video_log_archive\.md"'),
-         'DEFAULT_VIDEO_ARCHIVE = SKILL_ROOT.parent / "data" / "video_log_archive.md"'),
-    ),
-    "channel_tracker.py": (
-        (re.compile(r'STATE_PATH = os\.path\.join\(_DIR, "channel_state\.json"\)'),
-         'STATE_PATH = os.path.join(os.path.dirname(_DIR), "data", "channel_state.json")'),
-    ),
-    "outcome_learning.py": (
-        (re.compile(r'OUTPUT_PATH = ROOT / "knowledge" / "outcome_playbook\.json"'),
-         'OUTPUT_PATH = ROOT.parent / "data" / "outcome_playbook.json"'),
-        (re.compile(r'TASTE_PATH = ROOT / "knowledge" / "taste_model\.json"'),
-         'TASTE_PATH = ROOT.parent / "data" / "taste_model.json"'),
-    ),
-    "tracked_typography.py": (
-        (re.compile(r'from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont'),
-         'from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont\n\nfrom platform_compat import find_cjk_font'),
-        (re.compile(
-            r'def font\(text: str, size: int\) -> ImageFont\.FreeTypeFont:\n'
-            r'    path = FONT_DIR / \("Huninn-Regular\.ttf" if CJK_RE\.search\(text\) else "Fredoka-SemiBold\.ttf"\)\n'
-            r'    if not path\.is_file\(\):\n'
-            r'        raise FileNotFoundError\("missing tracked-graphics font: %s" % path\)\n'
-            r'    return ImageFont\.truetype\(str\(path\), max\(12, int\(size\)\)\)'),
-         'def font(text: str, size: int) -> ImageFont.FreeTypeFont:\n'
-         '    preferred = FONT_DIR / ("Huninn-Regular.ttf" if CJK_RE.search(text) else "Fredoka-SemiBold.ttf")\n'
-         '    path = str(preferred) if preferred.is_file() else find_cjk_font(\n'
-         '        ["Black", "Bold", "Semibold"] if not CJK_RE.search(text) else ["Bold", "TC", "CJK"]\n'
-         '    )\n'
-         '    if not path:\n'
-         '        raise FileNotFoundError(\n'
-         '            "missing redistributable/system CJK font; install Noto Sans CJK/TC or add a licensed font under assets/fonts/_active"\n'
-         '        )\n'
-         '    return ImageFont.truetype(str(path), max(12, int(size)))'),
-    ),
-    "art_direction.py": (
-        (re.compile(r'ROOT = os\.path\.normpath\(os\.path\.join\(os\.path\.dirname\(os\.path\.abspath\(__file__\)\), "\.\.", "\.\.", "\.\."\)\)'),
-         'ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))'),
-    ),
-    "motion_asset_pack.py": (
-        (re.compile(r'ROOT = os\.path\.normpath\(os\.path\.join\(os\.path\.dirname\(os\.path\.abspath\(__file__\)\), "\.\.", "\.\.", "\.\."\)\)'),
-         'ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))'),
-        (re.compile(
-            r'    if not os\.path\.isfile\(path\):\n'
-            r'        raise FileNotFoundError\("motion asset manifest missing; run: python motion_asset_pack\.py build"\)\n'
-            r'    with open\(path, "r", encoding="utf-8"\) as f:\n'
-            r'        manifest = json\.load\(f\)'),
-         '    if not os.path.isfile(path):\n'
-         '        manifest = {"version": 1, "style": "procedural_motion_fallback", "generated": False,\n'
-         '                    "build_command": "python src/motion_asset_pack.py build --aspect all",\n'
-         '                    "assets": [{"id": spec.id, "role": spec.role, "aspect": aspect,\n'
-         '                                "path": "procedural://%s/%s" % (aspect, spec.id),\n'
-         '                                "duration": spec.duration, "fps": FPS,\n'
-         '                                "resolution": list(ASPECTS[aspect]["output"]),\n'
-         '                                "loop": spec.loop, "blend_mode": spec.blend_mode,\n'
-         '                                "energy": spec.energy, "theme": "general",\n'
-         '                                "domains": ["general", "ai", "food", "travel", "toy", "product", "game", "diy", "cafe", "documentary", "interview", "automotive", "fitness", "fashion", "architecture", "business", "nature", "music"],\n'
-         '                                "tags": list(spec.tags), "usage": spec.usage,\n'
-         '                                "requires_build": True}\n'
-         '                               for aspect in ASPECTS for spec in SPECS]}\n'
-         '    else:\n'
-         '        with open(path, "r", encoding="utf-8") as f:\n'
-         '            manifest = json.load(f)'),
-        (re.compile(
-            r'        if not os\.path\.isfile\(DOMAIN_MANIFEST_PATH\):\n'
-            r'            raise FileNotFoundError\("domain motion manifest missing: " \+ DOMAIN_MANIFEST_PATH\)'),
-         '        if not os.path.isfile(DOMAIN_MANIFEST_PATH):\n'
-         '            return manifest'),
-    ),
-    "motion_renderers.py": (
-        (re.compile(r'ROOT = os\.path\.normpath\(os\.path\.join\(os\.path\.dirname\(os\.path\.abspath\(__file__\)\), "\.\.", "\.\.", "\.\."\)\)'),
-         'ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))'),
-        (re.compile(
-            r'    if not os\.path\.isfile\(SOURCE_MASTER\):\n'
-            r'        raise FileNotFoundError\("missing imagegen master: " \+ SOURCE_MASTER\)'),
-         '    if not os.path.isfile(SOURCE_MASTER):\n'
-         '        im = _base(size)\n'
-         '        draw = ImageDraw.Draw(im, "RGBA")\n'
-         '        w, h = size\n'
-         '        blocks = ((0.00,0.00,0.34,0.22,PURPLE),(0.66,0.00,1.00,0.18,CYAN),(0.00,0.74,0.28,1.00,YELLOW),(0.72,0.72,1.00,1.00,RED))\n'
-         '        for x0, y0, x1, y1, color in blocks:\n'
-         '            draw.polygon([(int(w*x0),int(h*y0)),(int(w*x1),int(h*y0)),(int(w*(x1-.06)),int(h*y1)),(int(w*x0),int(h*y1))], fill=color+(185,))\n'
-         '        _corner_marks(draw, size, WHITE, 150)\n'
-         '        return im'),
-    ),
-    "editorial_templates.py": (
-        (re.compile(r'PROJECT_ROOT = os\.path\.normpath\(os\.path\.join\(os\.path\.dirname\(os\.path\.abspath\(__file__\)\), "\.\.", "\.\.", "\.\."\)\)'),
-         'PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))'),
-    ),
-    "domain_broll_pack.py": (
-        (re.compile(r'ROOT = Path\(__file__\)\.resolve\(\)\.parents\[3\]'),
-         'ROOT = Path(__file__).resolve().parents[1]'),
-    ),
-    "asset_license_governance.py": (
-        (re.compile(r'PROJECT_ROOT = ROOT\.parents\[2\]'), 'PROJECT_ROOT = ROOT.parent'),
-        (re.compile(r'ROOT / "knowledge" /'), 'PROJECT_ROOT / "knowledge" / "runtime" /'),
-    ),
-    "color_calibration_lab.py": (
-        (re.compile(r'PROJECT_ROOT = ROOT\.parents\[2\]'), 'PROJECT_ROOT = ROOT.parent'),
-        (re.compile(r'ROOT / "knowledge" /'), 'PROJECT_ROOT / "knowledge" / "runtime" /'),
-    ),
-    "visual_master.py": (
-        (re.compile(r'PROJECT_ROOT = ROOT\.parents\[2\]'), 'PROJECT_ROOT = ROOT.parent'),
-        (re.compile(r'PROFILE_PATH = ROOT / "knowledge" / "color_grading_profiles\.json"'),
-         'PROFILE_PATH = PROJECT_ROOT / "knowledge" / "runtime" / "color_grading_profiles.json"'),
-        (re.compile(r'TREND_PATH = ROOT / "knowledge" / "design_trend_radar\.json"'),
-         'TREND_PATH = PROJECT_ROOT / "knowledge" / "runtime" / "design_trend_radar.json"'),
-    ),
-    "aesthetic_score.py": (
-        (re.compile(r'ROOT / "knowledge" /'), 'ROOT.parent / "knowledge" / "runtime" /'),
-    ),
-    "design_system_v6.py": (
-        (re.compile(r'ROOT / "knowledge" / "design_reference_dna\.json"'),
-         'ROOT.parent / "knowledge" / "runtime" / "design_reference_dna.json"'),
-    ),
-    "quality_corpus.py": (
-        (re.compile(r'ROOT / "knowledge" /'), 'ROOT.parent / "knowledge" / "runtime" /'),
-    ),
-    "thumbnail_algorithm_score.py": (
-        (re.compile(r'HERE / "knowledge" / "thumbnail_algorithm_standard\.json"'),
-         'HERE.parent / "knowledge" / "runtime" / "thumbnail_algorithm_standard.json"'),
-    ),
-    "publishing_copy.py": (
-        (re.compile(r'HERE / "knowledge" / "publishing_copy_playbooks\.json"'),
-         'HERE.parent / "knowledge" / "runtime" / "publishing_copy_playbooks.json"'),
-        (re.compile(r'HERE / "knowledge" / "topic_research_catalog\.json"'),
-         'HERE.parent / "knowledge" / "runtime" / "topic_research_catalog.json"'),
-    ),
-    "taste_model.py": (
-        (re.compile(r'ROOT / "knowledge" / "taste_model\.json"'),
-         'ROOT.parent / "data" / "taste_model.json"'),
-        (re.compile(r'def load_state\(path: str \| Path = STATE_PATH\) -> dict:\n    return json\.loads\(Path\(path\)\.read_text\(encoding="utf-8"\)\)'),
-         'def load_state(path: str | Path = STATE_PATH) -> dict:\n'
-         '    target = Path(path)\n'
-         '    if not target.is_file():\n'
-         '        return {"schema_version": 1, "min_comparisons_for_preference": 5, '\
-         '"feature_ratings": {}, "comparisons": [], "summary": {}}\n'
-         '    return json.loads(target.read_text(encoding="utf-8"))'),
-    ),
-    "constants.py": (
-        (re.compile(r'FONT_NOTO_BLACK = "C\\\\:/Windows/Fonts/NotoSansTC-Black\.otf"[^\n]*\n'
-                    r'FONT_NOTO_BOLD = "C\\\\:/Windows/Fonts/NotoSansTC-Bold\.otf"[^\n]*\n'
-                    r'FONT_NOTO_REG = "C\\\\:/Windows/Fonts/NotoSansTC-Regular\.otf"[^\n]*\n\n'
-                    r'# M43[^\n]*\n'
-                    r'FONT_NOTO_SERIF_BOLD = "D\\\\:/Hao0321_YT_Claude/assets/fonts/NotoSerifCJK-Bold\.ttc"'),
-         'try:\n'
-         '    from platform_compat import find_cjk_font\n'
-         'except ImportError:  # package execution fallback\n'
-         '    find_cjk_font = lambda prefer=None: None\n\n'
-         'def _ffmpeg_font(prefer=None) -> str:\n'
-         '    path = find_cjk_font(prefer=prefer)\n'
-         '    return str(path).replace(":", r"\\:") if path else "sans-serif"\n\n'
-         'FONT_NOTO_BLACK = _ffmpeg_font(["Black", "Heavy", "Bold"])\n'
-         'FONT_NOTO_BOLD = _ffmpeg_font(["Bold", "Black", "bd"])\n'
-         'FONT_NOTO_REG = _ffmpeg_font(["Regular", "Noto", "PingFang"])\n'
-         'FONT_NOTO_SERIF_BOLD = _ffmpeg_font(["Serif", "Song", "Ming"])'),
-    ),
-    "asset_scanner.py": (
-        (re.compile(r'掃 D:\\\\Hao0321_YT_Claude\\\\assets\\\\ \+ 自動建/更新 index\.json：'),
-         '掃描專案 assets/ 並自動建立或更新 index.json：'),
-    ),
-}
+
+def _is_link_or_reparse(path: Path, metadata) -> bool:
+    """Recognize POSIX links and Windows symlink/junction reparse points."""
+    if path.is_symlink():
+        return True
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0))
+
+
+def _is_contained_path(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
+def _resolve_entry(path: Path, *, strict: bool) -> Path:
+    """Small seam used by deterministic no-symlink-permission self-tests."""
+    return path.resolve(strict=strict)
+
+
+def _safe_relative_output_path(relative: str) -> bool:
+    """Accept only canonical POSIX paths below the distribution root."""
+    if not isinstance(relative, str) or not relative or "\\" in relative:
+        return False
+    raw_parts = relative.split("/")
+    if any(part in {"", ".", ".."} or ":" in part for part in raw_parts):
+        return False
+    posix = PurePosixPath(relative)
+    native = Path(relative)
+    return (
+        not posix.is_absolute()
+        and not native.is_absolute()
+        and not native.drive
+        and posix.as_posix() == relative
+    )
+
+
+def _output_path_boundary_rule(repository: Path, relative: str) -> str | None:
+    """Return a stable fail-closed rule for an unsafe managed output path.
+
+    Neither the leaf nor an existing ancestor may be a symlink or reparse
+    point.  This stricter rule prevents in-root alias collisions as well as
+    outside-root writes.  No resolved path is returned to callers.
+    """
+    if not _safe_relative_output_path(relative):
+        return "invalid-relative-path"
+    try:
+        resolved_root = _resolve_entry(repository, strict=False)
+    except (OSError, RuntimeError):
+        return "unresolvable-root"
+
+    current = repository
+    parts = relative.split("/")
+    for index, part in enumerate(parts):
+        current = current / part
+        metadata = _path_entry_metadata(current)
+        if metadata is None:
+            # Once a component is absent, every deeper component is absent too.
+            # Its nearest existing parent was already proven contained.
+            break
+        if metadata is False:
+            return "unreadable-entry"
+        alias = _is_link_or_reparse(current, metadata)
+        if index == len(parts) - 1 and alias:
+            return "output-alias"
+        if alias:
+            return "ancestor-alias"
+        try:
+            resolved = _resolve_entry(current, strict=True)
+        except (OSError, RuntimeError):
+            return "unresolvable-entry"
+        if not _is_contained_path(resolved, resolved_root):
+            return "ancestor-escape"
+    return None
+
+
+def _output_path_boundary_violations(
+    repository: Path,
+    relatives,
+) -> dict[str, str]:
+    violations: dict[str, str] = {}
+    for relative in sorted(set(relatives)):
+        rule = _output_path_boundary_rule(repository, relative)
+        if rule is not None:
+            violations[relative] = rule
+    return violations
+
+
+def _boundary_error(relative: str, rule: str) -> str:
+    display = relative if _safe_relative_output_path(relative) else "<invalid-output-path>"
+    return f"sync output path boundary violation [{rule}]: {display}"
+
+
+def _assert_sync_output_boundaries(repository: Path) -> None:
+    # Cleanup targets are mutations too.  Keep them explicit rather than
+    # relying on their current ancestors overlapping expected output trees.
+    managed = (
+        set(sync_expected_output_paths())
+        | set(PRIVATE_PUBLIC_FILES)
+        | {SYNC_RECEIPT_PATH}
+    )
+    violations = _output_path_boundary_violations(repository, managed)
+    if violations:
+        details = [
+            _boundary_error(relative, rule)
+            for relative, rule in sorted(violations.items())[:20]
+        ]
+        raise ValueError("unsafe public sync destination: " + "; ".join(details))
+
+
+def _write_utf8(path: Path, text: str) -> None:
+    """Write deterministic LF text on every supported Python version."""
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
 
 
 def _transform(text: str, name: str = "") -> str:
@@ -339,21 +211,323 @@ def _transform(text: str, name: str = "") -> str:
         text = pattern.sub(replacement, text)
     for pattern, replacement in MODULE_REPLACEMENTS.get(name, ()):
         text = pattern.sub(replacement, text)
+    if name == "project_paths.py":
+        required = (
+            'MANIFEST_NAME = MANIFEST_NAMES[0]',
+            'for name in MANIFEST_NAMES',
+            '"release-manifest.json"',
+        )
+        missing = [token for token in required if token not in text]
+        if missing:
+            raise ValueError(
+                "project_paths public transform lost manifest compatibility: "
+                + ", ".join(missing)
+            )
+    if name == "architecture_gate.py" and (
+        "str(HERE.parent)" not in text or "cwd=HERE.parent" not in text
+    ):
+        raise ValueError("architecture gate public transform lost repository-root scope")
+    if name == "delivery.py" and "from .. import publish_hub" not in text:
+        raise ValueError(
+            "long-form delivery public transform lost package-relative control-plane edge"
+        )
+    if name == "publish_hub_cli.py":
+        required = (
+            'withdraw.add_argument("--actor", default="creator")',
+            'description="Video Autopilot publishing hub"',
+        )
+        if any(token not in text for token in required):
+            raise ValueError("publishing CLI public transform lost creator-neutral defaults")
     return text
 
 
-def _copy_text(source: Path, destination: Path) -> None:
+def _copy_text(source: Path, destination: Path, relative_path: str | None = None) -> None:
     if not source.is_file():
         raise FileNotFoundError(source)
-    text = _transform(source.read_text(encoding="utf-8-sig"), source.name)
+    original = source.read_text(encoding="utf-8-sig")
+    if (relative_path is not None and relative_path in SANITIZERS and
+            PUBLIC_FIXTURE in original):
+        raise ValueError(
+            f"reserved public privacy marker in canonical source: {source}"
+        )
+    text = _transform(original, source.name)
+    if relative_path is not None:
+        text = sanitize_public_text(relative_path, text)
+        assert_public_text_safe(relative_path, text)
     hits = [pattern.pattern for pattern in PRIVACY_PATTERNS if pattern.search(text)]
     if hits:
         raise ValueError(f"privacy token in {source}: {hits}")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(text, encoding="utf-8", newline="\n")
+    _write_utf8(destination, text)
 
 
-def sync(canonical: Path, repository: Path) -> list[str]:
+def _copy_public_skill(source: Path, destination: Path) -> None:
+    """Render the public entrypoint without consuming the canonical body."""
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    text = render_public_skill(source.read_text(encoding="utf-8-sig"))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _write_utf8(destination, text)
+
+
+def _copy_rendered_source(source: Path, destination: Path, renderer) -> None:
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    original = source.read_text(encoding="utf-8-sig")
+    if PUBLIC_FIXTURE in original:
+        raise ValueError(f"reserved public privacy marker in canonical source: {source}")
+    text = renderer(original)
+    relative = destination.as_posix()
+    hits = [pattern.pattern for pattern in PRIVACY_PATTERNS if pattern.search(text)]
+    if hits:
+        raise ValueError(f"privacy token in rendered source {source}: {hits}")
+    try:
+        compile(text, relative, "exec")
+    except SyntaxError as exc:
+        raise ValueError(f"rendered public Python is invalid for {source}: {exc}") from exc
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    _write_utf8(destination, text)
+
+
+def _copy_public_owned(distribution_source: Path, repository: Path) -> list[str]:
+    """Copy public-kit-owned text with deterministic LF bytes.
+
+    The release archive normalizes text payloads to LF.  Normalizing here too
+    keeps the committed sync receipt valid after Git checkout/archive filters
+    on Windows and makes the receipt portable across supported platforms.
+    """
+    generated_mirrors = {
+        "codex-skill/video-autopilot/design_runtime/src/aesthetic_score.py": "src/aesthetic_score.py",
+        "codex-skill/video-autopilot/design_runtime/src/design_system_v6.py": "src/design_system_v6.py",
+        "codex-skill/video-autopilot/design_runtime/knowledge/runtime/aesthetic_standard.json": "knowledge/runtime/aesthetic_standard.json",
+        "codex-skill/video-autopilot/design_runtime/knowledge/runtime/design_reference_dna.json": "knowledge/runtime/design_reference_dna.json",
+    }
+    copied: list[str] = []
+    for relative in PUBLIC_OWNED_PATHS:
+        generated = repository / generated_mirrors[relative] if relative in generated_mirrors else None
+        source = generated if generated is not None and generated.is_file() else distribution_source / relative
+        destination = repository / relative
+        if not source.is_file():
+            raise FileNotFoundError(f"public-kit-owned source missing: {source}")
+        text = source.read_text(encoding="utf-8-sig")
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        hits = [pattern.pattern for pattern in PRIVACY_PATTERNS if pattern.search(text)]
+        if hits:
+            raise ValueError(f"privacy token in public-kit-owned source {source}: {hits}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        _write_utf8(destination, text)
+        copied.append(relative)
+    return copied
+
+
+def _self_test_public_owned_lf() -> None:
+    """In-place public-owned sync must remove CRLF before receipt hashing."""
+    with tempfile.TemporaryDirectory(prefix="video-autopilot-public-owned-lf-") as temp:
+        root = Path(temp)
+        for relative in PUBLIC_OWNED_PATHS:
+            target = root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"# fixture\r\nvalue = 1\r\n")
+        copied = _copy_public_owned(root, root)
+        assert copied == list(PUBLIC_OWNED_PATHS)
+        assert all(b"\r" not in (root / relative).read_bytes() for relative in copied)
+    print("sync_canonical public-owned LF self-test GREEN")
+
+
+def _unexpected_public_references(repository: Path) -> list[str]:
+    """Return stale Markdown files in the fully managed public reference tree."""
+    reference_root = repository / "codex-skill" / "video-autopilot" / "references"
+    if not reference_root.is_dir():
+        return []
+    expected = {Path(name).as_posix() for name in REFERENCE_FILES}
+    expected.update(Path(name).name for name in PUBLIC_OWNED_PATHS
+                    if Path(name).parent.as_posix() == "codex-skill/video-autopilot/references")
+    actual = {
+        path.relative_to(reference_root).as_posix()
+        for path in reference_root.rglob("*.md")
+        if path.is_file()
+    }
+    return sorted(actual - expected)
+
+
+def _write_sync_receipt(
+    canonical_evidence: dict[str, dict],
+    repository: Path,
+    copied: list[str],
+) -> None:
+    expected_outputs = sync_expected_output_paths()
+    if len(copied) != len(set(copied)):
+        raise ValueError("sync generated duplicate output paths")
+    if set(copied) != expected_outputs:
+        missing = sorted(expected_outputs - set(copied))
+        extra = sorted(set(copied) - expected_outputs)
+        raise ValueError(
+            "sync output schema drifted; missing=%s extra=%s"
+            % (missing[:20], extra[:20])
+        )
+    output_names = sorted(copied)
+    outputs = {name: _text_sha256(repository / name) for name in output_names}
+    public_owned = {name: outputs[name] for name in PUBLIC_OWNED_PATHS}
+    inventory_text = json.dumps(
+        canonical_evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    payload = {
+        "schema": "video-autopilot-public-sync-receipt/v3",
+        "assurance": (
+            "Detects stale or accidental public-sync drift. This committed receipt is not "
+            "an external signature against an attacker who can modify both code and receipt."
+        ),
+        "output_hash_semantics": OUTPUT_HASH_SEMANTICS,
+        "canonical_inventory_sha256": hashlib.sha256(inventory_text).hexdigest(),
+        "canonical_inventory": canonical_evidence,
+        "output_count": len(outputs),
+        "outputs": outputs,
+        "public_owned": public_owned,
+        "public_destination_required_paths": public_destination_required_paths(),
+    }
+    target = repository / SYNC_RECEIPT_PATH
+    _write_utf8(target, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+
+
+def _receipt_schema_errors(payload) -> list[str]:
+    expected_keys = {
+        "schema", "assurance", "canonical_inventory_sha256", "canonical_inventory",
+        "output_hash_semantics", "output_count", "outputs", "public_owned",
+        "public_destination_required_paths",
+    }
+    if not isinstance(payload, dict):
+        return ["sync receipt root must be an object"]
+    errors: list[str] = []
+    if set(payload) != expected_keys:
+        errors.append("sync receipt field set mismatch")
+    if payload.get("schema") != "video-autopilot-public-sync-receipt/v3":
+        errors.append("unexpected sync receipt schema")
+    if payload.get("output_hash_semantics") != OUTPUT_HASH_SEMANTICS:
+        errors.append("unexpected sync receipt output hash semantics")
+    assurance = payload.get("assurance")
+    if (not isinstance(assurance, str) or "stale or accidental" not in assurance
+            or "not an external signature" not in assurance):
+        errors.append("sync receipt assurance boundary missing")
+    inventory = payload.get("canonical_inventory")
+    errors.extend(canonical_receipt_shape_errors(inventory))
+    if isinstance(inventory, dict):
+        normalized = json.dumps(
+            inventory, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+        if hashlib.sha256(normalized).hexdigest() != payload.get("canonical_inventory_sha256"):
+            errors.append("canonical inventory evidence hash mismatch")
+    expected_outputs = sync_expected_output_paths()
+    outputs = payload.get("outputs")
+    if not isinstance(outputs, dict):
+        errors.append("sync receipt outputs missing")
+    else:
+        if set(outputs) != expected_outputs:
+            errors.append("sync receipt output key set mismatch")
+        if payload.get("output_count") != len(expected_outputs) or len(outputs) != len(expected_outputs):
+            errors.append("sync receipt output_count mismatch")
+        if any(not isinstance(value, str) or len(value) != 64
+               or any(char not in "0123456789abcdef" for char in value)
+               for value in outputs.values()):
+            errors.append("sync receipt output hash invalid")
+    expected_required = public_destination_required_paths()
+    if payload.get("public_destination_required_paths") != expected_required:
+        errors.append("sync receipt public destination schema drift")
+    public_owned = payload.get("public_owned")
+    if not isinstance(public_owned, dict) or set(public_owned) != set(PUBLIC_OWNED_PATHS):
+        errors.append("sync receipt public-owned inventory mismatch")
+    elif isinstance(outputs, dict):
+        for relative in PUBLIC_OWNED_PATHS:
+            if public_owned.get(relative) != outputs.get(relative):
+                errors.append("sync receipt public-owned hash mismatch: " + relative)
+    return errors
+
+
+def _verify_sync_receipt(repository: Path) -> list[str]:
+    target = repository / SYNC_RECEIPT_PATH
+    receipt_boundary = _output_path_boundary_rule(repository, SYNC_RECEIPT_PATH)
+    if receipt_boundary is not None:
+        return [_boundary_error(SYNC_RECEIPT_PATH, receipt_boundary)]
+    if not target.is_file():
+        return [f"missing {SYNC_RECEIPT_PATH}"]
+    try:
+        payload = json.loads(target.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return [f"invalid {SYNC_RECEIPT_PATH}: unreadable or malformed JSON"]
+    errors = _receipt_schema_errors(payload)
+    outputs = payload.get("outputs")
+    if not isinstance(outputs, dict):
+        return errors
+    expected_outputs = sync_expected_output_paths()
+    boundary_violations = _output_path_boundary_violations(
+        repository, expected_outputs
+    )
+    for relative in sorted(expected_outputs):
+        if relative in boundary_violations:
+            errors.append(_boundary_error(relative, boundary_violations[relative]))
+            continue
+        expected = outputs.get(relative)
+        path = repository / relative
+        if not path.is_file():
+            errors.append("missing receipt output: " + relative)
+        elif isinstance(expected, str):
+            try:
+                actual = _text_sha256(path)
+            except (OSError, UnicodeError):
+                errors.append("unreadable receipt output: " + relative)
+            else:
+                if actual != expected:
+                    errors.append("receipt output hash mismatch: " + relative)
+    if boundary_violations:
+        # Do not pass an unsafe tree to downstream validators, which might
+        # follow the same alias and surface a private resolved machine path.
+        return errors
+    manifest_path = repository / "release-manifest.json"
+    if not manifest_path.is_file():
+        manifest_path = Path(__file__).resolve().parents[1] / "release-manifest.json"
+    try:
+        validate_public_destination(repository, manifest_path)
+    except ValueError as exc:
+        errors.append(str(exc))
+    return errors
+
+
+def _self_test_receipt_schema(repository: Path) -> None:
+    import copy
+
+    payload = json.loads((repository / SYNC_RECEIPT_PATH).read_text(encoding="utf-8-sig"))
+    assert not _receipt_schema_errors(payload)
+    missing_output = copy.deepcopy(payload)
+    missing_output["outputs"].pop(next(iter(missing_output["outputs"])))
+    missing_output["output_count"] -= 1
+    assert "sync receipt output key set mismatch" in _receipt_schema_errors(missing_output)
+    extra_output = copy.deepcopy(payload)
+    extra_output["outputs"]["src/extra_dir/extra.py"] = "0" * 64
+    extra_output["output_count"] += 1
+    assert "sync receipt output key set mismatch" in _receipt_schema_errors(extra_output)
+    empty_inventory = copy.deepcopy(payload)
+    empty_inventory["canonical_inventory"] = {}
+    normalized = json.dumps({}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    empty_inventory["canonical_inventory_sha256"] = hashlib.sha256(normalized).hexdigest()
+    assert canonical_receipt_shape_errors({})
+    assert _receipt_schema_errors(empty_inventory)
+    print("sync receipt schema negative fixtures GREEN")
+
+
+def sync(
+    canonical: Path,
+    repository: Path,
+    distribution_source: Path | None = None,
+) -> list[str]:
+    canonical_evidence = validate_canonical_inventory(canonical)
+    distribution_source = (
+        distribution_source.resolve()
+        if distribution_source is not None
+        else Path(__file__).resolve().parents[1]
+    )
+    # This must precede cleanup, mkdir, and every copy.  A malicious junction
+    # must not turn even a nominally local cleanup/write into an external one.
+    _assert_sync_output_boundaries(repository)
+    _remove_private_public_files(repository)
     copied: list[str] = []
     groups = (
         (ROOT_MODULES, canonical, repository / "src"),
@@ -366,151 +540,380 @@ def sync(canonical: Path, repository: Path) -> list[str]:
     for names, source_root, destination_root in groups:
         for name in names:
             destination = destination_root / name
-            _copy_text(source_root / name, destination)
+            if name == "broll_qa.py" and source_root == canonical:
+                _copy_rendered_source(source_root / name, destination, render_public_broll)
+            elif name == "editorial_templates.py" and source_root == canonical:
+                _copy_rendered_source(
+                    source_root / name, destination, render_public_editorial_templates
+                )
+            elif name == "state.json" and source_root.name == "knowledge":
+                _copy_public_knowledge_state(source_root / name, destination)
+            elif name in SANITIZED_KNOWLEDGE_FILES and source_root.name == "knowledge":
+                _copy_public_knowledge_json(source_root / name, destination)
+            else:
+                relative = destination.relative_to(repository).as_posix()
+                _copy_text(source_root / name, destination, relative)
             copied.append(destination.relative_to(repository).as_posix())
-    _copy_text(canonical / "SKILL.md", repository / "codex-skill" / "video-autopilot" / "SKILL.md")
+    _copy_public_skill(
+        canonical / "SKILL.md",
+        repository / "codex-skill" / "video-autopilot" / "SKILL.md",
+    )
     copied.append("codex-skill/video-autopilot/SKILL.md")
-    _copy_text(canonical / "agents" / "openai.yaml",
-               repository / "codex-skill" / "video-autopilot" / "agents" / "openai.yaml")
+    for name in WORKFLOW_SKILL_FILES:
+        destination = repository / "codex-skill" / "video-autopilot" / name
+        _copy_text(
+            canonical / name,
+            destination,
+            destination.relative_to(repository).as_posix(),
+        )
+        copied.append(destination.relative_to(repository).as_posix())
+    _copy_text(
+        canonical / "agents" / "openai.yaml",
+        repository / "codex-skill" / "video-autopilot" / "agents" / "openai.yaml",
+        "codex-skill/video-autopilot/agents/openai.yaml",
+    )
     copied.append("codex-skill/video-autopilot/agents/openai.yaml")
-    _copy_text(canonical / "audit.config.json", repository / "audit.config.json")
+    _copy_public_autopilot_config(
+        canonical / "audit.config.json", repository / "audit.config.json"
+    )
     copied.append("audit.config.json")
     cleanup = Path.home() / ".codex" / "skills" / "code-cleanup-helper"
-    for relative in (
-        "SKILL.md", "scripts/audit.py", "scripts/audit_core.py", "scripts/self_test.py",
-        "scripts/check_links.py", "scripts/check_drift.py", "scripts/check_sync.py",
-        "references/mode-a.md", "references/mode-b.md", "references/config-and-report.md",
-        "agents/openai.yaml",
-    ):
+    for relative in CLEANUP_HELPER_FILES:
         destination = repository / "tools" / "code-cleanup-helper" / relative
-        _copy_text(cleanup / relative, destination)
+        if relative == "audit.config.json":
+            _copy_public_cleanup_config(cleanup / relative, destination)
+        else:
+            _copy_text(
+                cleanup / relative,
+                destination,
+                destination.relative_to(repository).as_posix(),
+            )
         copied.append(destination.relative_to(repository).as_posix())
-    _copy_text(canonical.parents[2] / "AUTOPILOT_ARCHITECTURE_V6.md",
-               repository / "docs" / "AUTOPILOT_ARCHITECTURE_V6.md")
+    _copy_text(
+        distribution_source.parent / "AUTOPILOT_ARCHITECTURE_V6.md",
+        repository / "docs" / "AUTOPILOT_ARCHITECTURE_V6.md",
+        "docs/AUTOPILOT_ARCHITECTURE_V6.md",
+    )
     copied.append("docs/AUTOPILOT_ARCHITECTURE_V6.md")
     _write_public_manifest(repository)
     copied.append("AUTOPILOT_MANIFEST.json")
+    copied.extend(_copy_public_owned(distribution_source, repository))
+    validate_public_destination(repository, distribution_source / "release-manifest.json")
+    _write_sync_receipt(canonical_evidence, repository, copied)
+    copied.append(SYNC_RECEIPT_PATH)
     return copied
 
 
-def _write_public_manifest(repository: Path) -> None:
-    required = [
-        "release-manifest.json", "src/project_paths.py", "src/context_router.py",
-        "src/asset_registry.py", "src/visual_director.py", "src/visual_master.py",
-        "src/tracked_graphics.py", "src/quality_95.py", "src/publish_contract.py", "src/publish_hub.py",
-        "src/publish_hub_layout.py",
-        "src/startup_update.py", "src/workspace_migrator.py",
-        "src/storage_lifecycle.py", "src/system_health.py", "src/project_quality_95.py",
-        "src/longform_maker/delivery.py",
-        "src/design_system_v6.py", "src/template_compiler.py", "src/mediastorm_craft.py",
-        "src/mrbeast_editing_system.py", "src/mrbeast_source_map.py", "src/three_d_system.py",
-        "src/architecture_gate.py", "src/asset_workshop.py", "src/vfx_keyer.py",
-        "audit.config.json",
-        "tools/code-cleanup-helper/SKILL.md",
-        "tools/code-cleanup-helper/scripts/audit.py",
-        "tools/code-cleanup-helper/scripts/audit_core.py",
-        "tools/code-cleanup-helper/scripts/self_test.py",
-        "src/asset_usage.py", "src/asset_index_migration.py",
-        "knowledge/runtime/design_reference_dna.json",
-        "knowledge/runtime/mediastorm_craft_benchmark.json",
-        "knowledge/runtime/mrbeast_effect_source_map.json",
-        "docs/AUTOPILOT_ARCHITECTURE_V6.md",
-        "codex-skill/video-autopilot/SKILL.md",
-        "codex-skill/video-autopilot/agents/openai.yaml",
-        "codex-skill/video-autopilot/references/template-compiler-v2.md",
-        "codex-skill/video-autopilot/references/mediastorm-craft-system.md",
-        "codex-skill/video-autopilot/references/asset-workshop.md",
-    ]
-    payload = {
-        "schema_version": 2,
-        "project_id": "video-autopilot-kit",
-        "architecture_version": "7.0",
-        "public_distribution": True,
-        "roots": {
-            "skills": "codex-skill",
-            "assets": "assets",
-            "videos": "videos",
-            "community": "community",
-            "scripts": "scripts",
-        },
-        "planes": {
-            "control": ["AUTOPILOT_MANIFEST.json", "audit.config.json", "src/architecture_gate.py", "src/project_kernel.py", "src/system_health.py", "src/publish_contract.py", "src/publish_hub.py", "src/publish_hub_layout.py"],
-            "decision": ["src/context_router.py", "src/knowledge_lifecycle.py", "src/quality_95.py", "src/visual_master.py"],
-            "design": ["src/design_system_v6.py", "src/template_compiler.py", "src/mediastorm_craft.py", "src/mrbeast_editing_system.py", "src/mrbeast_source_map.py", "src/three_d_system.py", "src/visual_director.py", "src/tracked_graphics.py", "knowledge/runtime/design_reference_dna.json", "knowledge/runtime/mediastorm_craft_benchmark.json", "knowledge/runtime/mrbeast_effect_source_map.json"],
-            "asset": ["src/asset_usage.py", "src/asset_index_migration.py", "src/asset_catalog.py", "src/asset_selection.py", "src/asset_registry.py", "src/asset_memory.py", "src/asset_license_governance.py", "src/motion_asset_pack.py"],
-            "execution": ["src/longform_maker", "src/shorts_autopilot.py", "src/tracked_graphics.py", "src/drama_autopilot.py"],
-            "evidence": ["knowledge/runtime/state.json", "knowledge/runtime/quality_corpus.json", "data"],
-        },
-        "required_paths": required,
-        "skills": [{
-            "id": "video-autopilot",
-            "source": "codex-skill/video-autopilot",
-            "destination": "video-autopilot",
-            "include": ["SKILL.md", "agents/*.yaml", "references/*.md"],
-        }, {
-            "id": "code-cleanup-helper",
-            "source": "tools/code-cleanup-helper",
-            "destination": "code-cleanup-helper",
-            "include": ["SKILL.md", "scripts/*.py", "references/*.md", "agents/*.yaml"],
-        }],
-        "budgets": {
-            "context_tokens": {"default": 900, "plan": 900, "build": 800, "audit": 1000, "learn": 1100, "outcome": 650},
-            "storage_gb": {"videos_warning": 12, "videos_max": 20, "assets_warning": 5, "assets_max": 8},
-            "source_lines": {"python_warning": 500, "python_severe": 1000, "markdown_warning": 400, "markdown_severe": 800, "function_warning": 50, "function_severe": 100},
-            "knowledge_lines": {"knowledge/runtime/state.json": {"warning": 1400, "rotate": 1800, "policy": "compact-supported-rules; archive local evidence under data/"}},
-        },
-        "audit": {
-            "source_roots": ["src", "scripts", "codex-skill/video-autopilot"],
-            "ignore_globs": ["**/__pycache__/**", "**/_runtime/**", "**/_demo/**"],
-            "absolute_path_allowlist": ["src/project_paths.py", "src/project_kernel.py", "scripts/sync_canonical.py"],
-            "large_file_allowlist": {
-                "codex-skill/video-autopilot/references/editing-craft-fundamentals.md": "on-demand reference chapter; never loaded into default context",
-                "codex-skill/video-autopilot/references/editing-master-techniques.md": "on-demand technique catalog",
-                "codex-skill/video-autopilot/references/competitor-vertical-teardown-2026.md": "evidence-backed teardown kept cohesive for traceability",
-            },
-            "long_function_allowlist": {
-                "src/capcut_helpers/caption_broll_matcher.py:auto_sequence_brolls": "ordered B-roll assignment transaction sharing one candidate and timing ledger",
-                "src/longform_maker/shorts_gate.py:gate_shorts": "declarative gate sequence; rule order and shared report state are the contract",
-                "src/silent_vlog_maker/verify.py:run_verify_steps": "ordered verification transaction with one failure ledger",
-                "src/release_manager.py:apply_release_archive": "fail-closed upgrade transaction; backup, replacement, rollback and state commit share one boundary",
-                "src/shorts_autopilot.py:scan": "compatibility orchestration adapter; its underlying analyzers are independently tested",
-                "src/silent_vlog_maker/audit.py:audit_raw_files": "ordered media audit adapter around probe and frame evidence",
-                "src/longform_maker/word_captions.py:group_words": "single timing and segmentation algorithm with tightly coupled invariants",
-                "src/silent_vlog_maker/audit_report.py:write_markdown_report": "linear report serializer over one immutable audit result"
-            },
-        },
-        "privacy_contract": "No user media, profiles, credentials, analytics, or local outcomes.",
-    }
-    path = repository / "AUTOPILOT_MANIFEST.json"
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8", newline="\n")
+def _text_sha256(path: Path) -> str:
+    """Hash the exact canonical UTF-8/LF payload shipped by release_manager."""
+    text = path.read_bytes().decode("utf-8-sig")
+    payload = text.replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _self_test_text_hash_portability() -> None:
+    with tempfile.TemporaryDirectory(prefix="video-autopilot-text-hash-") as temp:
+        root = Path(temp)
+        lf, crlf, bom = root / "lf.txt", root / "crlf.txt", root / "bom.txt"
+        changed = root / "changed.txt"
+        lf.write_bytes("alpha\nbeta\n".encode("utf-8"))
+        crlf.write_bytes("alpha\r\nbeta\r\n".encode("utf-8"))
+        bom.write_bytes(b"\xef\xbb\xbf" + "alpha\rbeta\r".encode("utf-8"))
+        changed.write_bytes("alpha\ngamma\n".encode("utf-8"))
+        assert _text_sha256(lf) == _text_sha256(crlf) == _text_sha256(bom)
+        assert _text_sha256(changed) != _text_sha256(lf)
+    print("sync_canonical portable text-hash self-test GREEN")
+
+
+def _self_test_try_symlink(
+    link: Path, target: Path, *, directory: bool = False
+) -> bool:
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError:
+        return False
+    return True
+
+
+def _self_test_try_windows_junction(link: Path, target: Path) -> bool:
+    import os
+    import subprocess
+
+    if os.name != "nt":
+        return False
+    try:
+        completed = subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    if completed.returncode != 0:
+        return False
+    metadata = _path_entry_metadata(link)
+    assert metadata is not None and metadata is not False
+    assert _is_link_or_reparse(link, metadata), "Windows junction not recognized"
+    return True
+
+
+def _self_test_output_path_boundaries() -> None:
+    """Exercise safe files, aliases, external ancestors, and receipt verify."""
+    import os
+    import sys
+    from contextlib import nullcontext
+    from unittest.mock import patch
+
+    module = sys.modules[__name__]
+
+    with tempfile.TemporaryDirectory(prefix="video-autopilot-sync-boundary-") as temp:
+        root = Path(temp)
+        repository, external = root / "repository", root / "external-private"
+        repository.mkdir()
+        external.mkdir()
+
+        safe = repository / "src" / "safe.py"
+        safe.parent.mkdir()
+        safe.write_text("SAFE = True\n", encoding="utf-8")
+        assert not _output_path_boundary_violations(repository, {"src/safe.py"})
+
+        leaf_alias = repository / "src" / "alias.py"
+        real_leaf_alias = _self_test_try_symlink(leaf_alias, safe)
+        if not real_leaf_alias:
+            # GitHub Windows runners can deny os.symlink.  Keep this security
+            # branch deterministic by simulating only the no-follow metadata
+            # classification, not by skipping the assertion.
+            leaf_alias.write_text("SAFE = True\n", encoding="utf-8")
+            real_alias_check = _is_link_or_reparse
+
+            def fixture_alias_check(path: Path, metadata) -> bool:
+                if path == leaf_alias:
+                    return True
+                return real_alias_check(path, metadata)
+
+        def leaf_alias_context():
+            if real_leaf_alias:
+                return nullcontext()
+            return patch.object(module, "_is_link_or_reparse", fixture_alias_check)
+
+        with leaf_alias_context():
+            leaf_rule = _output_path_boundary_rule(repository, "src/alias.py")
+        assert leaf_rule == "output-alias"
+        leaf_relative = "src/alias.py"
+        _write_utf8(
+            repository / SYNC_RECEIPT_PATH,
+            json.dumps({"outputs": {leaf_relative: "0" * 64}}) + "\n",
+        )
+        with (
+            leaf_alias_context(),
+            patch.object(module, "sync_expected_output_paths", return_value={leaf_relative}),
+            patch.object(module, "_receipt_schema_errors", return_value=[]),
+        ):
+            leaf_verify_errors = _verify_sync_receipt(repository)
+        assert any("output-alias" in error for error in leaf_verify_errors)
+
+        inside_target = repository / "inside-target"
+        inside_target.mkdir()
+        (inside_target / "probe.py").write_text("SAFE = True\n", encoding="utf-8")
+        inside_alias = repository / "inside-alias"
+        real_inside_alias = _self_test_try_symlink(
+            inside_alias, inside_target, directory=True
+        )
+        if not real_inside_alias:
+            inside_alias.mkdir()
+            (inside_alias / "probe.py").write_text("SAFE = True\n", encoding="utf-8")
+            baseline_alias_check = _is_link_or_reparse
+
+            def fixture_inside_alias(path: Path, metadata) -> bool:
+                if path == inside_alias:
+                    return True
+                return baseline_alias_check(path, metadata)
+
+        inside_context = (
+            nullcontext()
+            if real_inside_alias
+            else patch.object(module, "_is_link_or_reparse", fixture_inside_alias)
+        )
+        with inside_context:
+            inside_rule = _output_path_boundary_rule(
+                repository, "inside-alias/probe.py"
+            )
+        assert inside_rule == "ancestor-alias"
+
+        outside_target = external / "managed"
+        outside_target.mkdir()
+        (outside_target / "probe.py").write_text("PRIVATE = True\n", encoding="utf-8")
+        outside_alias = repository / "outside-alias"
+        if os.name == "nt":
+            real_outside_alias = _self_test_try_windows_junction(
+                outside_alias, outside_target
+            )
+            outside_fixture = (
+                "windows-junction" if real_outside_alias else "simulated-alias"
+            )
+        else:
+            real_outside_alias = _self_test_try_symlink(
+                outside_alias, outside_target, directory=True
+            )
+            outside_fixture = "posix-symlink" if real_outside_alias else "simulated-alias"
+        if real_outside_alias:
+            resolver_context = nullcontext()
+        else:
+            # Non-NTFS Windows CI or a policy that blocks all aliases still
+            # exercises the containment decision rather than skipping it.
+            outside_alias.mkdir()
+            real_resolver = _resolve_entry
+
+            def fixture_resolver(path: Path, *, strict: bool) -> Path:
+                if path == outside_alias:
+                    return outside_target.resolve(strict=strict)
+                return real_resolver(path, strict=strict)
+
+            resolver_context = patch.object(
+                module, "_resolve_entry", side_effect=fixture_resolver
+            )
+        relative = "outside-alias/probe.py"
+        with resolver_context:
+            outside_rule = _output_path_boundary_rule(repository, relative)
+            expected_outside_rule = (
+                "ancestor-alias" if real_outside_alias else "ancestor-escape"
+            )
+            assert outside_rule == expected_outside_rule
+            public_error = _boundary_error(relative, outside_rule)
+            assert str(outside_target.resolve()) not in public_error
+
+            # Apply preflight and receipt verification must reject the alias
+            # before cleanup, hashing, or a downstream validator. Patch only
+            # inventory size so this fixture stays focused and deterministic.
+            receipt = {"outputs": {relative: "0" * 64}}
+            _write_utf8(repository / SYNC_RECEIPT_PATH, json.dumps(receipt) + "\n")
+            with patch.object(
+                module, "sync_expected_output_paths", return_value={relative}
+            ):
+                try:
+                    _assert_sync_output_boundaries(repository)
+                except ValueError as exc:
+                    assert expected_outside_rule in str(exc)
+                    assert str(outside_target.resolve()) not in str(exc)
+                else:
+                    raise AssertionError("sync apply preflight followed external alias")
+                with patch.object(module, "_receipt_schema_errors", return_value=[]):
+                    verify_errors = _verify_sync_receipt(repository)
+            assert any(expected_outside_rule in error for error in verify_errors)
+            assert str(outside_target.resolve()) not in "; ".join(verify_errors)
+    print(f"sync_canonical output-boundary self-test GREEN ({outside_fixture})")
+
+
+def _self_test_reserved_public_marker() -> None:
+    """Canonical inputs cannot impersonate already-sanitized public outputs."""
+    managed_path = next(iter(SANITIZERS))
+    with tempfile.TemporaryDirectory(prefix="video-autopilot-marker-test-") as temp:
+        root = Path(temp)
+        source = root / "canonical-input.txt"
+        source.write_text(PUBLIC_FIXTURE + "\n", encoding="utf-8")
+        try:
+            _copy_text(source, root / "public-output.txt", managed_path)
+        except ValueError as exc:
+            assert "reserved public privacy marker" in str(exc)
+        else:
+            raise AssertionError("reserved public marker bypassed canonical preflight")
+    print("sync_canonical reserved-marker self-test GREEN")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--canonical", type=Path, required=True)
-    parser.add_argument("--repository", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--canonical", type=Path)
+    parser.add_argument(
+        "--repository", type=Path, default=Path(__file__).resolve().parents[1]
+    )
+    parser.add_argument(
+        "--distribution-source", type=Path,
+        help="public-kit source used to seed explicit public-owned files",
+    )
     parser.add_argument("--check", action="store_true", help="report drift without writing")
+    parser.add_argument(
+        "--verify-receipt", action="store_true",
+        help="verify the committed public sync receipt without a private canonical tree",
+    )
+    parser.add_argument(
+        "--self-test", action="store_true", help="run public privacy negative fixtures"
+    )
     args = parser.parse_args()
-    canonical, repository = args.canonical.resolve(), args.repository.resolve()
+    repository = args.repository.resolve()
+    if args.self_test:
+        _self_test_public_privacy()
+        _self_test_reserved_public_marker()
+        _self_test_public_owned_lf()
+        _self_test_text_hash_portability()
+        _self_test_output_path_boundaries()
+        self_test_public_renderers(repository)
+        self_test_public_inventory(repository)
+        _self_test_receipt_schema(repository)
+        return 0
+    if args.verify_receipt:
+        errors = _verify_sync_receipt(repository)
+        if errors:
+            print("SYNC RECEIPT RED: " + "; ".join(errors[:30]))
+            return 1
+        receipt = json.loads((repository / SYNC_RECEIPT_PATH).read_text(encoding="utf-8"))
+        print(f"SYNC RECEIPT GREEN: {receipt['output_count']} hashed outputs")
+        return 0
+    if args.canonical is None:
+        parser.error("--canonical is required unless --self-test or --verify-receipt is used")
+    canonical = args.canonical.resolve()
+    distribution_source = (
+        args.distribution_source.resolve() if args.distribution_source else None
+    )
     if args.check:
         with tempfile.TemporaryDirectory(prefix="video-autopilot-sync-") as temp:
-            staged = Path(temp)
-            expected = sync(canonical, staged)
-            drift = [name for name in expected
-                     if not (repository / name).is_file()
-                     or _sha256(staged / name) != _sha256(repository / name)]
-        if drift:
+            staged = Path(temp) / "repository"
+            expected = sync(canonical, staged, distribution_source)
+            boundary_violations = _output_path_boundary_violations(
+                repository, expected
+            )
+            drift = [
+                name for name in expected
+                if name not in boundary_violations
+                and (
+                    not (repository / name).is_file()
+                    or _text_sha256(staged / name) != _text_sha256(repository / name)
+                )
+            ]
+            drift[:0] = [
+                _boundary_error(relative, rule)
+                for relative, rule in sorted(boundary_violations.items())
+            ]
+        if boundary_violations:
+            # Avoid reference scans and manifest validation on a tree already
+            # proven to contain an escaping alias.
             print("SYNC DRIFT: " + ", ".join(drift[:30]))
+            return 1
+        stale_references = _unexpected_public_references(repository)
+        private_files = _unexpected_private_public_files(repository)
+        destination_errors: list[str] = []
+        destination_manifest = repository / "release-manifest.json"
+        if not destination_manifest.is_file():
+            destination_manifest = (
+                distribution_source or Path(__file__).resolve().parents[1]
+            ) / "release-manifest.json"
+        try:
+            validate_public_destination(repository, destination_manifest)
+        except ValueError as exc:
+            destination_errors.append(str(exc))
+        if drift or stale_references or private_files or destination_errors:
+            details = list(drift[:30])
+            details.extend("stale-reference:" + name for name in stale_references[:30])
+            details.extend("private-public-file:" + name for name in private_files[:30])
+            details.extend("destination:" + error for error in destination_errors)
+            print("SYNC DRIFT: " + ", ".join(details))
             return 1
         print(f"SYNC GREEN: {len(expected)} redistributable text files")
         return 0
-    copied = sync(canonical, repository)
-    print(f"SYNC GREEN: wrote {len(copied)} redistributable text files")
+    copied = sync(canonical, repository, distribution_source)
+    print(f"SYNC APPLIED: {len(copied)} files")
     return 0
 
 

@@ -58,6 +58,19 @@ TRANSITION_CONTRACTS: dict[str, dict[str, Any]] = {
         "class": "emphasis", "fallback": "cut_on_action",
         "reason": "a real movement earns acceleration or deceleration",
     },
+    "foreground_background_parallax_cut": {
+        "requires": [
+            "two_real_source_shots", "outgoing_foreground_mattes",
+            "incoming_foreground_mattes", "reconstructed_backgrounds",
+            "matched_motion_direction", "explicit_cut_frame",
+            "foreground_edge_qa",
+        ],
+        "class": "motivated", "fallback": "clean_cut",
+        "reason": (
+            "one explicit edit is carried by different foreground/background speeds; "
+            "the subject never cross-dissolves into a duplicate"
+        ),
+    },
     "graphic_match": {
         "requires": ["shared_graphic_anchor", "graphic_is_information_not_decoration"],
         "class": "information", "fallback": "clean_cut",
@@ -68,6 +81,36 @@ TRANSITION_CONTRACTS: dict[str, dict[str, Any]] = {
         "class": "temporal", "fallback": "clean_cut",
         "reason": "time or mood changes without breaking spatial comprehension",
     },
+    "torn_paper_reveal": {
+        "requires": ["two_real_source_shots", "paper_or_chapter_semantics",
+                     "audio_transient_or_tear_sfx"],
+        "class": "motivated_filter_transition", "fallback": "clean_cut",
+        "reason": "a photographed page, print, chapter or archive metaphor earns a procedural paper tear",
+    },
+    "halftone_rip_reveal": {
+        "requires": ["two_real_source_shots", "archive_or_print_semantics",
+                     "audio_transient_or_tear_sfx"],
+        "class": "motivated_filter_transition", "fallback": "clean_cut",
+        "reason": "print or archive semantics justify a brief monochrome halftone layer inside the tear",
+    },
+    "film_burn_cut": {
+        "requires": ["two_real_source_shots", "beat_or_flash_motivation",
+                     "highlight_headroom"],
+        "class": "emphasis", "fallback": "clean_cut",
+        "reason": "a beat, exposure event or time jump earns one short film-burn flash",
+    },
+    "lens_blur_cut": {
+        "requires": ["two_real_source_shots", "focus_or_occlusion_motivation",
+                     "matched_subject_anchor"],
+        "class": "motivated", "fallback": "clean_cut",
+        "reason": "a real focus or foreground occlusion change conceals the boundary",
+    },
+    "chromatic_whip_cut": {
+        "requires": ["two_real_source_shots", "matched_whip_direction",
+                     "motion_blur_cover"],
+        "class": "motivated", "fallback": "clean_cut",
+        "reason": "matched camera momentum earns a very brief chromatic separation at the cut",
+    },
 }
 
 
@@ -77,6 +120,10 @@ ALIASES = {
     "match_direction": "cut_on_action", "match_pose": "match_cut", "phrase_cut": "clean_cut",
     "cut_on_beat": "clean_cut", "screen_wipe": "graphic_match", "data_wipe": "graphic_match",
     "wipe": "foreground_wipe", "whip": "whip_pan_cut", "speed_ramp": "speed_ramp_cut",
+    "parallax_cut": "foreground_background_parallax_cut",
+    "paper_tear": "torn_paper_reveal", "torn_paper": "torn_paper_reveal",
+    "halftone_tear": "halftone_rip_reveal", "film_burn": "film_burn_cut",
+    "focus_cut": "lens_blur_cut", "chromatic_whip": "chromatic_whip_cut",
     "glitch_once": "clean_cut",
 }
 
@@ -85,11 +132,27 @@ DOMAIN_GRAMMAR = {
     "ai": ("result", "screen_context", "operation", "proof", "limitation"),
     "product": ("result", "hero", "control_detail", "measurement", "limitation", "verdict"),
     "toy": ("result", "hand_scale", "macro_detail", "action", "collision", "outcome"),
+    "game": ("result", "player_state", "input", "reaction", "stakes", "outcome"),
+    "entertainment": ("cold_open", "person_or_subject", "escalation", "reaction", "turn", "payoff"),
+    "livestream": ("live_result", "host_or_gameplay", "chat_or_score_state", "reaction", "turn", "payoff"),
     "travel": ("destination", "geography", "human_scale", "movement", "local_detail", "quiet_hold"),
     "food": ("hero_texture", "place", "process", "macro_texture", "reaction", "verdict"),
     "interview": ("strong_quote", "speaker_context", "evidence", "hands_or_process", "pause", "takeaway"),
     "documentary": ("consequence", "place", "person", "observed_action", "evidence", "reaction"),
     "general": ("result", "context", "action", "detail", "turn", "payoff"),
+}
+
+
+# These are candidates, never permissions.  The evidence contract and expressive
+# transition budget still decide whether the requested effect may render.
+DOMAIN_EFFECT_PRIORS = {
+    "toy": ("foreground_background_parallax_cut", "match_cut", "cut_on_action"),
+    "game": ("foreground_background_parallax_cut", "cut_on_action", "graphic_match"),
+    "entertainment": ("foreground_background_parallax_cut", "cut_on_action", "j_cut"),
+    "livestream": ("foreground_background_parallax_cut", "graphic_match", "j_cut"),
+    "travel": ("torn_paper_reveal", "match_cut", "j_cut"),
+    "food": ("torn_paper_reveal", "cut_on_action", "j_cut"),
+    "culture": ("halftone_rip_reveal", "torn_paper_reveal", "match_cut"),
 }
 
 
@@ -165,6 +228,7 @@ def compile_craft_plan(*, duration: float, format: str, domain: str,
         "editing": {
             "default": "clean_cut", "expressive_limit": expressive_limit,
             "expressive_used": expressive_used, "transitions": transitions,
+            "domain_candidates": list(DOMAIN_EFFECT_PRIORS.get(domain, ("clean_cut",))),
             "rhythm": "compress setup, vary shot length, insert one readable breath before payoff",
         },
         "sound": {
@@ -241,6 +305,23 @@ def _self_test() -> None:
     )
     assert not validate_craft_plan(ready)
     assert ready["editing"]["expressive_used"] <= ready["editing"]["expressive_limit"]
+    parallax = resolve_transition("parallax_cut", {
+        "two_real_source_shots", "outgoing_foreground_mattes",
+        "incoming_foreground_mattes", "reconstructed_backgrounds",
+        "matched_motion_direction", "explicit_cut_frame", "foreground_edge_qa",
+    })
+    assert parallax["selected"] == "foreground_background_parallax_cut"
+    assert resolve_transition("parallax_cut", {"two_real_source_shots"})["selected"] == "clean_cut"
+    tear = resolve_transition("paper_tear", {
+        "two_real_source_shots", "paper_or_chapter_semantics",
+        "audio_transient_or_tear_sfx",
+    })
+    assert tear["selected"] == "torn_paper_reveal"
+    assert resolve_transition("paper_tear", {"two_real_source_shots"})["selected"] == "clean_cut"
+    for routed_domain in ("toy", "game", "entertainment", "livestream"):
+        routed = compile_craft_plan(duration=18, format="short", domain=routed_domain, sequence_plan=seq)
+        assert routed["editing"]["domain_candidates"][0] == "foreground_background_parallax_cut"
+        assert all(row["selected"] == "clean_cut" for row in routed["editing"]["transitions"])
     applied = apply_transition_decisions(seq, empty)
     assert applied[0]["transition_requested"] == "match_cut"
     assert applied[0]["transition_out"] == "clean_cut"

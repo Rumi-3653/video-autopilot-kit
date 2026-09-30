@@ -124,6 +124,11 @@ def _signal_blockers(signals: dict[str, Any]) -> list[str]:
         "template_role_label_visible", "unmotivated_geometric_transition",
         "exact_reference_layout_copy", "visual_density_overload",
         "subject_sheen_leaks_outside_matte", "subject_sheen_used_as_transition",
+        "subject_reveal_not_full_black_at_start", "subject_reveal_restores_outside_matte",
+        "tracked_telemetry_drift_or_jitter", "tracked_telemetry_value_without_evidence",
+        "parallax_double_subject_ghost", "parallax_matte_halo",
+        "parallax_transition_missing_real_shot_pair",
+        "parallax_chromatic_aberration_persistent",
         "fake_3d_claim", "3d_light_or_shadow_mismatch",
     }
     blockers.extend(sorted(key for key in truthy if signals.get(key) is True))
@@ -196,9 +201,9 @@ def self_test() -> None:
     toy = resolve_style_route("toy", "shorts", standard)
     assert toy["primary_family"] == "arcade_pop"
     travel = resolve_style_route("travel", "shorts", standard)
-    assert travel["primary_family"] == "japanese_lifestyle_calm"
-    assert travel["template_fallback_required"]
-    assert travel["primary_family_render_ready"] is False
+    assert travel["primary_family"] == "travel_scrapbook"
+    assert not travel["template_fallback_required"]
+    assert travel["primary_family_render_ready"] is True
     for format_key in ("shorts", "longform"):
         dims_for_format = review_schema(format_key, standard)["dimensions"]
         assert "mrbeast_information_energy" in dims_for_format

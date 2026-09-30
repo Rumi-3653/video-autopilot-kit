@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""shorts_gate.py — 直式 Shorts 機械閘門（2026-07-27 落地；Hao「把 shorts 訓練全部寫進 skill 記死」）
+"""shorts_gate.py — 直式 Shorts 機械閘門（2026-07-27 落地；creator「把 shorts 訓練全部寫進 skill 記死」）
 
 把「剪 Shorts 的所有規則」變成 build 時就擋的 assert，不靠任何人記得。
 知識來源 SoT → references/shorts-mastery-2026.md
@@ -43,6 +43,26 @@ except ImportError:                                  # 從別的 cwd 或單檔�
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from gate_core import make_assert, report as _report, selftest_runner
 
+try:
+    from .shorts_gate_validation import (
+        GatePolicy,
+        finalize_expanded_report,
+        validate_caption_plan,
+        validate_opening_and_battle,
+        validate_required_fields,
+        validate_timeline,
+    )
+except ImportError:                                  # 直接執行本檔時載入同層模組
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from shorts_gate_validation import (
+        GatePolicy,
+        finalize_expanded_report,
+        validate_caption_plan,
+        validate_opening_and_battle,
+        validate_required_fields,
+        validate_timeline,
+    )
+
 # ── 常數（實測校準，改前先看 shorts-mastery-2026.md）
 DUR_MIN, DUR_MAX = 13.0, 25.0      # S-B 片長雙峰：13-25s（梗/單一驚奇型）；26-44s=死區
 DUR_DEADZONE = (25.001, 44.999)    #      45-60s 是教學/demo 型，本 gate 只管短帶
@@ -56,10 +76,10 @@ NONWHITE_MAX_COLORS = 2
 
 # ── S-S 字幕美術模式（巨字／票券／2.5D 浮空只做語意節點，不可全片濫用）
 CAPTION_KINDS = frozenset({
-    "main", "hook", "sub", "addr", "impact", "ribbon", "float_left", "float_right",
+    "main", "hook", "sub", "addr", "impact", "ribbon", "float_left", "float_right", "chip",
 })
 KINETIC_KINDS = frozenset({"impact", "ribbon", "float_left", "float_right"})
-KIND_CHAR_LIMIT = {"impact": 12, "ribbon": 14, "float_left": 8, "float_right": 8}
+KIND_CHAR_LIMIT = {"impact": 12, "ribbon": 14, "float_left": 8, "float_right": 8, "chip": 18}
 KINETIC_MAX_RATIO = .40
 
 # ── 平台片長規則（2026-07-28 競品拆解校準）
@@ -84,11 +104,9 @@ DEFAULT_PLATFORM = "yt_shorts"     # 不指定就沿用舊行為（向後相容�
 CAP_DWELL_WARN = 1.8               # 內容字幕中位停留 > 此值 = 太稀
 CAP_RATE_WARN = 30.0               # 換句/分 < 此值 = 太稀（最低樣本 39.7 再放寬）
 
-# ── S-R 閱讀速率（2026-08-06 Hao：「字幕跳太快了!!」後落地）
-# 罪證：豐衣足食 hook 兩行 13 字只停 0.74s = 17.6 字/秒——物理上讀不完。
-# 市面樣本的 0.63-1.4s 停留是「短句」（3-6 字）；**停留必須跟字數連動**，
-# 用字/秒管，不是句/分。中文燒錄字幕舒適讀速 ~3-4 字/秒。
-# ⚠️ 位階：S-R（讀得完）> S-O（換句密度）。兩者衝突時犧牲密度——Hao 裁決可讀性優先。
+# ── S-R reading rate (PUBLIC_FIXTURE generic starter)
+# Measure readable characters per display second.  The starter warn/fail
+# values are configurable and carry no maintainer quote or project result.
 SR_WARN = 5.0                      # 字/秒 > 5 → warn
 SR_FAIL = 7.0                      # 字/秒 > 7 → fail（讀不完=白寫）
 
@@ -107,7 +125,7 @@ def _is_official_go_shoot(txt: str) -> bool:
 # ── S-P 高風險宣稱 lint（2026-08-04：一輪對抗稽核推翻 29 條字幕後歸納落地）
 # 29 條裡八成落在六類**機器抓得到**的詞。規則不是禁用這些詞——
 # 是「用了就要付得出證據」：SPEC["evidence"][字幕原文] = 怎麼驗過的
-# （frame: 親抽哪格看到什麼 / sign: 哪張牌逐字讀 / web: 出處 / user: Hao 告知）。
+# （frame: 親抽哪格看到什麼 / sign: 哪張牌逐字讀 / web: 出處 / user: creator 告知）。
 # 實例：「停滿」實際 3 隻、「原木」實為仿木、「墨綠」實測灰綠、「世界最大跨距單塔
 # 斜張橋」漏掉官方紀錄名裡的「不對稱」——全是這六類。無佐證 = FAIL。
 RISKY_PATTERNS = (
@@ -126,6 +144,26 @@ RISKY_PATTERNS = (
 # 這抓得到。資料免費：scan 期的 _scan.json 已有每 0.5s 的 sharp/bright。warn 級——
 # 內容判斷可以壓過技術分數，但 warn 會把更銳利的候選格印出來給人比對。
 SQ_RATIO = 0.6                     # 首幀銳利度 < 全池最高的 60% → warn（實案 13.7/31.0=0.44）
+
+_GATE_POLICY = GatePolicy(
+    platform_rules=PLATFORM_RULES,
+    default_platform=DEFAULT_PLATFORM,
+    first_cut_max=FIRST_CUT_MAX,
+    loop_tolerance=LOOP_TOL,
+    tail_clear=TAIL_CLEAR,
+    caption_kinds=CAPTION_KINDS,
+    kinetic_kinds=KINETIC_KINDS,
+    kind_char_limit=KIND_CHAR_LIMIT,
+    kinetic_max_ratio=KINETIC_MAX_RATIO,
+    nonwhite_max_ratio=NONWHITE_MAX_RATIO,
+    nonwhite_max_colors=NONWHITE_MAX_COLORS,
+    risky_patterns=RISKY_PATTERNS,
+    reading_warn=SR_WARN,
+    reading_fail=SR_FAIL,
+    caption_dwell_warn=CAP_DWELL_WARN,
+    caption_rate_warn=CAP_RATE_WARN,
+    first_frame_ratio=SQ_RATIO,
+)
 
 
 def _first_frame_quality(spec: dict):
@@ -225,10 +263,54 @@ def _battle_matchup_failures(spec: dict) -> list[str]:
             for _idx, blocks, _kind in spec.get("caps_by_seg", [])]
     tracked = [str(x.get("text", "")).strip()
                for x in (spec.get("tracked_graphics") or {}).get("tracked_labels", [])]
+    tracked_rows = list((spec.get("tracked_graphics") or {}).get("tracked_labels", []))
+    motion = spec.get("tracked_graphics") or {}
     hud = [str(x.get("label", "")).strip()
            for x in ((spec.get("tracked_graphics") or {}).get("hud") or {}).get("items", [])]
     visible = [x for x in caps + tracked + hud if x]
     visible_joined = "\n".join(visible)
+
+    # S-W：creator 的陀螺視覺語法是「物件貼附姓名牌＋主體 matte 斜角閃光」。
+    # 競技盤鎖定框、HUD 卡片與三條線已被人工審核多次否決；對戰成片不得回退。
+    if motion.get("lock_effects"):
+        fails.append("S-W 戰鬥片禁止競技盤／中央鎖定框；請用物件 Tracking 姓名牌")
+    if motion.get("hud"):
+        fails.append("S-W 戰鬥片禁止框式 HUD；請用無框物件貼附標籤")
+    if len(tracked_rows) < 2:
+        fails.append("S-W 戰鬥片必須有兩顆陀螺的動態 Tracking 身分標籤")
+    mixed_authenticity = set(auth) == {"official", "counterfeit"}
+    for side, name, authenticity in zip(("left", "right"), names, auth):
+        required_auth = (("正版" if authenticity == "official" else "盜版")
+                         if mixed_authenticity else "")
+        candidates = [row for row in tracked_rows
+                      if name in str(row.get("text", ""))]
+        if not candidates:
+            fails.append("S-W %s 缺少跟隨主體的名稱標籤：%s" % (side, name))
+            continue
+        if required_auth and not any(required_auth in str(row.get("text", ""))
+                                     for row in candidates):
+            fails.append("S-W %s 的 Tracking 標籤缺少真偽：%s｜%s"
+                         % (side, required_auth, name))
+        if not all(str(row.get("evidence", "")).strip() for row in candidates):
+            fails.append("S-W %s 的 Tracking 標籤缺少人工核對證據：%s" % (side, name))
+        if any(str(row.get("style", "typography")) not in {"typography", "identity_callout"}
+               for row in candidates):
+            fails.append("S-W 陀螺身分標籤必須使用無框 typography／identity_callout，不可用面板式 telemetry")
+
+    sheens = list(motion.get("mask_sheens") or [])
+    if len(sheens) < 2:
+        fails.append("S-W 戰鬥片必須為兩顆陀螺各提供一次主體內黑→彩斜角閃光")
+    for index, sheen in enumerate(sheens):
+        if str(sheen.get("target_kind", "subject_object")) != "subject_object":
+            fails.append("S-W mask_sheens[%d] 只能作用在陀螺主體，不可掃文字／背景" % index)
+        if str(sheen.get("subject_class", "")) != "battle_top":
+            fails.append("S-W mask_sheens[%d] 必須標記 subject_class=battle_top" % index)
+        if str(sheen.get("reveal_mode", "")) != "black_to_color":
+            fails.append("S-W mask_sheens[%d] 必須使用 black_to_color 黑→彩斜角閃光" % index)
+        if str(sheen.get("shape", "")) not in {"auto_sequence", "sequence", "alpha", "polygon"}:
+            fails.append("S-W mask_sheens[%d] 禁止 ellipse／bbox 假遮罩；必須逐幀 matte" % index)
+        if not str(sheen.get("evidence", "")).strip():
+            fails.append("S-W mask_sheens[%d] 缺少 matte／追蹤人工核對證據" % index)
 
     # S-U：BEYBLADE X 官方對戰口號固定為「3・2・1 Go Shoot！」。
     # 「發射」可作一般動作名詞，但不能取代倒數口號。
@@ -255,232 +337,90 @@ def _battle_matchup_failures(spec: dict) -> list[str]:
     return fails
 
 
+def _battle_result_findings(spec: dict) -> tuple[list[str], list[str]]:
+    """禁止在沒有逐格證據時，把猜測包裝成官方 Finish 判定。"""
+    battle = spec.get("battle_matchup")
+    if battle is None:
+        return [], []
+
+    caps = ["".join(t for t, _c in blocks).strip()
+            for _idx, blocks, _kind in spec.get("caps_by_seg", [])]
+    tracked = [str(x.get("text", "")).strip()
+               for x in (spec.get("tracked_graphics") or {}).get("tracked_labels", [])]
+    hud = [str(x.get("label", "")).strip()
+           for x in ((spec.get("tracked_graphics") or {}).get("hud") or {}).get("items", [])]
+    visible_text = "\n".join(
+        x for x in caps + tracked + hud
+        + [str(spec.get("what", "")), str(spec.get("place", ""))] if x
+    )
+
+    skill_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if skill_root not in sys.path:
+        sys.path.insert(0, skill_root)
+    try:
+        from beyblade_x_rules import validate_battle_result, visible_finish
+    except (ImportError, OSError, ValueError) as exc:
+        return [f"S-V BEYBLADE X 規則驗證器無法載入：{exc}"], []
+
+    shown = visible_finish(visible_text)
+    result = spec.get("battle_result")
+    if result is None:
+        if shown:
+            return ["S-V 畫面使用官方 Finish 名稱，但缺少 battle_result 逐格判定證據"], []
+        return [], []
+
+    verdict = validate_battle_result(
+        result,
+        matchup=battle,
+        visible_text=visible_text,
+    )
+    failures = [f"S-V {message}" for message in verdict.get("failures", [])]
+    warnings = [f"S-V {message}" for message in verdict.get("warnings", [])]
+    return failures, warnings
+
+
 # ────────────────────────────────────────────── 總閘門
 
 def gate_shorts(spec: dict):
     """回傳 (ok, report)。report["fails"] 非空 = 不准出片。"""
     fails, warns = [], []
-    name = spec.get("name", "?")
-
-    # ── 必填欄位（S-A / S-E）
-    # 地點型內容才需要地址／來源常駐條。玩具對戰、純產品展示等非地點內容
-    # 若硬塞常駐黑條，會把成片做成測試樣板；可用 persistent_label_policy="omit"
-    # 明確關閉。預設仍維持 required，避免既有旅遊／美食規格靜默漏地址。
-    persistent_policy = str(spec.get("persistent_label_policy", "required"))
-    if persistent_policy not in {"required", "omit"}:
-        fails.append("S-E persistent_label_policy 僅可為 required/omit")
-    required_fields = ["place", "what"] + ([] if persistent_policy == "omit" else ["addr"])
-    for k in required_fields:
-        if not spec.get(k):
-            fails.append("S-A/E 缺 %s（開場識別/地址常駐是鐵則）" % k)
+    validate_required_fields(spec, fails)
     if fails:
         return False, _report(fails, warns)
 
-    segs = spec["segs"]
-    dur = round(sum(s[2] for s in segs), 3)
-
-    # ── S-B 片長雙峰（依平台；預設 yt_shorts = 舊行為）
-    plat = spec.get("platform", DEFAULT_PLATFORM)
-    if plat not in PLATFORM_RULES:
-        fails.append("S-B 未知平台 %r（可用：%s）" % (plat, "/".join(PLATFORM_RULES)))
-        pr = PLATFORM_RULES[DEFAULT_PLATFORM]
-    else:
-        pr = PLATFORM_RULES[plat]
-    dz = pr["deadzone"]
-    if not (pr["dur_min"] - 0.01 <= dur <= pr["dur_max"] + 0.5):
-        if dz and dz[0] <= dur <= dz[1]:
-            fails.append("S-B 片長 %.1fs 落在 %d-%ds 死區（兩頭不沾；平台=%s）"
-                         % (dur, math.ceil(dz[0]), math.floor(dz[1]), plat))
-        else:
-            fails.append("S-B 片長 %.1fs 不在 %.0f-%.0fs 帶（平台=%s）"
-                         % (dur, pr["dur_min"], pr["dur_max"], plat))
-
-    # ── S-C 首刀 2 秒法則
-    if segs[0][2] > FIRST_CUT_MAX:
-        fails.append("S-C 首刀 %.1fs > 2.0s（2 秒內要有變化）" % segs[0][2])
-
-    # ── S-D loop：末段須回首段同 clip，且結束點對齊首段起點
-    if segs[-1][0] != segs[0][0]:
-        fails.append("S-D 末段未回首段 clip（loop 不成立）")
-    else:
-        lend = segs[-1][1] + segs[-1][2]
-        if abs(lend - segs[0][1]) > LOOP_TOL:
-            fails.append("S-D loop 未對齊：末段收在 %.1fs、首段起於 %.1fs"
-                         "（運鏡片必須對齊末幀==首幀）" % (lend, segs[0][1]))
-
-    # ── 檔案存在
-    for f, _i, _d in segs:
-        if not os.path.isfile(f):
-            fails.append("素材不存在：%s" % os.path.basename(f))
-
-    # ── S-A 開場識別：seg0 首條必含 place；若首條已同時說清 what，不強迫再疊第二條。
-    #    否則 what 可在 seg0 第二條**或 seg1 首條**。
-    # （2026-08-06 修正：S-C 首刀 ≤2.0s + seg0 硬塞兩條 = 每條 0.74s，S-R 必超速。
-    #   識別的另一半由 addr 常駐條 0.2s 起扛；what 落在 ~2.1s 仍在開場窗語意內。）
-    caps_bs = spec["caps_by_seg"]
-    seg0 = [c for c in caps_bs if c[0] == 0]
-    seg1 = [c for c in caps_bs if c[0] == 1]
-    tracked_identity = [
-        str(row.get("text", "")).strip()
-        for row in (spec.get("tracked_graphics") or {}).get("tracked_labels", [])
-        if str(row.get("text", "")).strip() and str(row.get("evidence", "")).strip()
-    ]
-    # 戰鬥片的手持展示若已有人工確認框、證據與追蹤姓名牌，就已完成「這是什麼」；
-    # 不再強迫同一秒疊一條廉價的「正版登場／盜版登場」底部字幕。
-    has_verified_battle_identity = bool(
-        spec.get("battle_matchup") and len(tracked_identity) >= 2
+    timeline = validate_timeline(spec, _GATE_POLICY, fails)
+    captions = validate_opening_and_battle(
+        spec, fails, warns, _battle_matchup_failures, _battle_result_findings,
     )
-    if not seg0:
-        fails.append("S-A 開場段沒有任何字幕（首條必須是地名/店名大字）")
-    else:
-        first_txt = "".join(t for t, _c in seg0[0][1])
-        if spec["place"] not in first_txt:
-            fails.append("S-A 首條字幕 %r 不含 place=%r" % (first_txt, spec["place"]))
-        if spec["what"] not in first_txt:
-            cand = []
-            if len(seg0) > 1:
-                cand.append("".join(t for t, _c in seg0[1][1]))
-            if seg1:
-                cand.append("".join(t for t, _c in seg1[0][1]))
-            if not cand and not has_verified_battle_identity:
-                fails.append("S-A 缺「一句這是什麼」（seg0 第二條或 seg1 首條）")
-            elif not has_verified_battle_identity and not any(spec["what"] in c for c in cand):
-                warns.append("S-A 開場前兩段找不到 what=%r（有識別句即可，僅提醒）" % spec["what"])
-
-    # ── S-T 戰鬥陀螺名稱／真偽標示策略
-    fails.extend(_battle_matchup_failures(spec))
-
-    # ── S-G loop 段（末段）禁掛內容字幕
-    last_idx = len(segs) - 1
-    if any(i == last_idx for i, _b, _k in caps_bs):
-        fails.append("S-G 有字幕綁在 loop 段（接點要乾淨）")
-
-    # ── 顏色鍵合法性（提前到 gate 期；render 期才爆=改完 plan 還要再等一輪 build）
-    try:
-        from silent_vlog_maker.shorts_vertical import resolve_color as _rc
-    except ImportError:
-        try:
-            _p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-            sys.path.insert(0, _p)
-            from silent_vlog_maker.shorts_vertical import resolve_color as _rc
-        except ImportError:
-            _rc = None                       # 單檔複製情境：交給 render 期把關
-    if _rc:
-        for _i, blocks, _k in spec["caps_by_seg"]:
-            for _t, _c in blocks:
-                try:
-                    _rc(_c)
-                except AssertionError as e:
-                    fails.append("顏色鍵 %r 非法（%s）" % (_c, e))
-                    break
-
-    # ── S-S 字幕美術：強效果是標點，不是底噪
-    kinetic = []
-    for _i, blocks, kind in caps_bs:
-        if kind not in CAPTION_KINDS:
-            fails.append("S-S 未知字幕模式 %r（可用：%s）"
-                         % (kind, "/".join(sorted(CAPTION_KINDS))))
-            continue
-        text = "".join(part for part, _color in blocks)
-        official_go_shoot = bool(spec.get("battle_matchup")) and _is_official_go_shoot(text)
-        if (kind in KIND_CHAR_LIMIT and not official_go_shoot
-                and _nchars(text) > KIND_CHAR_LIMIT[kind]):
-            fails.append("S-S %s 字幕 %d 字 > %d 字；強效果必須短"
-                         % (kind, _nchars(text), KIND_CHAR_LIMIT[kind]))
-        if kind in KINETIC_KINDS:
-            kinetic.append(kind)
-    content_kind_count = sum(kind != "addr" for _i, _blocks, kind in caps_bs)
-    kinetic_max = max(2, math.ceil(content_kind_count * KINETIC_MAX_RATIO))
-    if len(kinetic) > kinetic_max:
-        fails.append("S-S 動態字幕 %d 條 > %d 條；巨字／浮空字只給 hook、轉折、proof、payoff"
-                     % (len(kinetic), kinetic_max))
-    for previous, current in zip(kinetic, kinetic[1:]):
-        if previous == current:
-            warns.append("S-S 連續使用 %s；建議 clean hold 或換另一種語法避免模板感" % current)
-
-    # ── S-I white-first
-    toks = [t for _i, blocks, _k in caps_bs for t in blocks]
-    if toks:
-        nonwhite = [t for t in toks if t[1] not in ("white", "w")]
-        ratio = len(nonwhite) / len(toks)
-        cols = set(t[1] for t in nonwhite)
-        if ratio > NONWHITE_MAX_RATIO:
-            fails.append("S-I 非白字比例 %.0f%% > 35%%" % (ratio * 100))
-        if len(cols) > NONWHITE_MAX_COLORS:
-            fails.append("S-I 非白色數 %d > 2 種：%s" % (len(cols), sorted(cols)))
-
-    # ── S-P 高風險宣稱要付得出證據（無佐證 = FAIL）
-    ev = spec.get("evidence") or {}
-    for _i, blocks, _k in caps_bs:
-        for t, _c in blocks:
-            hit = [cls for cls, pat in RISKY_PATTERNS if pat.search(t)]
-            if hit and not str(ev.get(t, "")).strip():
-                fails.append('S-P 高風險宣稱無佐證（%s）：%r —— 在 SPEC["evidence"] '
-                             "補「怎麼驗過的」或改寫成畫面撐得住的說法"
-                             % ("/".join(hit), t.replace("\n", "/")))
-
+    validate_caption_plan(
+        spec, timeline, captions, _GATE_POLICY, fails, warns,
+        _nchars, _is_official_go_shoot,
+    )
     if fails:
-        return False, _report(fails, warns, dur=dur)
+        return False, _report(fails, warns, dur=timeline.duration)
 
-    # ── 展開字幕後再驗（S-H 不跨 cut 由 expand 保證；這裡驗尾淨空）
-    caps = expand_caps(spec)
-    content = [c for c in caps if c[3] != "addr"]
-    if content and content[-1][1] > dur - TAIL_CLEAR:
-        fails.append("S-D 末字幕距片尾 <%.1fs（loop 接點要乾淨）" % TAIL_CLEAR)
-
-    # ── S-R 閱讀速率：每條字幕 字數/停留秒（讀不完的字幕=白寫，還毀節奏感）
-    for st_, en_, blocks, _k in content:
-        n = sum(_nchars(t) for t, _c in blocks)
-        dwell_ = max(en_ - st_, 0.01)
-        cps = n / dwell_
-        full_text = "".join(t for t, _c in blocks)
-        official_go_shoot = bool(spec.get("battle_matchup")) and _is_official_go_shoot(full_text)
-        if official_go_shoot:
-            # 固定倒數口令通常與現場喊聲同步，辨識方式近似標誌／節拍，不是逐字閱讀。
-            # 仍由字幕安全區、最短段長及成片視覺 QA 約束。
-            continue
-        if cps > SR_FAIL:
-            fails.append("S-R 讀不完：%r %d 字只停 %.2fs = %.1f 字/秒（上限 %.0f）"
-                         % (blocks[0][0].replace("\n", "/")[:12], n, dwell_, cps, SR_FAIL))
-        elif cps > SR_WARN:
-            warns.append("S-R 偏快：%r %.1f 字/秒（舒適 <%.0f）——縮短字句或拉長該段"
-                         % (blocks[0][0].replace("\n", "/")[:12], cps, SR_WARN))
-
-    # ── S-O 字幕節奏（warn 級：直式的節奏主體是換句不是剪點）
-    cap_rate = cap_dwell = None
-    if content:
-        dwells = sorted(round(c[1] - c[0], 3) for c in content)
-        cap_dwell = dwells[len(dwells) // 2] if len(dwells) % 2 else \
-            round((dwells[len(dwells) // 2 - 1] + dwells[len(dwells) // 2]) / 2, 3)
-        cap_rate = round(len(content) / dur * 60, 1)
-        if cap_dwell > CAP_DWELL_WARN:
-            warns.append("S-O 字幕中位停留 %.2fs > %.1fs —— 直式的節奏主體是換句不是剪點，"
-                         "市面樣本 0.63-1.43s（competitor-vertical-teardown §2）"
-                         % (cap_dwell, CAP_DWELL_WARN))
-        if cap_rate < CAP_RATE_WARN:
-            warns.append("S-O 換句 %.1f 句/分 < %.0f —— 市面樣本 39.7-75.4，字幕偏稀"
-                         % (cap_rate, CAP_RATE_WARN))
-
-    # ── S-Q 首幀技術品質（warn 級；S-N 內容判斷仍歸人，這裡只抓「選了池裡最軟的一格」）
-    q = _first_frame_quality(spec)
-    if q and q["chosen"][0] < SQ_RATIO * q["best"][0]:
-        warns.append("S-Q 首幀銳利度 %.1f（%s@%.1fs）不到全素材池最高 %.1f 的 60%% —— "
-                     "看 FIRSTFRAME.jpg 時比對更銳的候選：%s"
-                     % (q["chosen"][0], q["chosen"][1], q["chosen"][2], q["best"][0],
-                        ", ".join("%s@%.1fs=%.1f" % (n, t, s) for s, n, t in q["top"])))
-
-    rep = _report(fails, warns, dur=dur, caps=caps, bounds=seg_bounds(spec),
-                  cap_rate=cap_rate, cap_dwell=cap_dwell)
-    return rep["ok"], rep
-
+    return finalize_expanded_report(
+        spec, timeline, _GATE_POLICY, fails, warns,
+        expand_caps=expand_caps,
+        seg_bounds=seg_bounds,
+        report=_report,
+        first_frame_quality=_first_frame_quality,
+        nchars=_nchars,
+        is_official_go_shoot=_is_official_go_shoot,
+    )
 
 def _attach_addr(spec: dict, rep: dict) -> dict:
-    """過關後的加工：附地址常駐條 + 展開後 caps + 片長。"""
+    """過關後的加工：依政策附地點條 + 展開後 caps + 片長。"""
     caps = list(rep["caps"])
-    # S-E 地址常駐條：0.2s → 片尾（ADDR 樣式 y=1390 半透明底）。
-    # 非地點內容可明確 omit；禁止用假的「來源說明」填地址欄只為過 gate。
-    if str(spec.get("persistent_label_policy", "required")) != "omit":
+    # required is legacy-only. New edits use intro: a short semantic chip,
+    # never a permanent black strip competing with the footage.
+    policy = str(spec.get("persistent_label_policy", "required"))
+    if policy == "required":
         caps.append((0.2, round(rep["dur"] - 0.15, 2), [(spec["addr"], "white")], "addr"))
+    elif policy == "intro":
+        end = min(round(rep["dur"] - 0.15, 2), 3.0)
+        label = str(spec.get("location_chip") or spec.get("place") or "").strip()
+        caps.append((0.35, end, [(label, "white")], "chip"))
     return dict(spec, caps=sorted(caps), _dur=rep["dur"], _warns=rep["warns"])
 
 
@@ -534,10 +474,25 @@ def _selftest_battle_rules(check, mk, good):
     }
     battle_good = mk(
         place="三角龍 VS 榮耀女武神", what="三角龍 VS 榮耀女武神",
-        caps_by_seg=battle_caps, battle_matchup=battle_data,
-        tracked_graphics={"tracked_labels": [
-            {"text": "三角龍"}, {"text": "榮耀女武神"},
-        ]},
+        caps_by_seg=battle_caps, battle_matchup=battle_data, loop_policy="forbidden",
+        battle_edit_contract={
+            "showcase_segments": [0], "result_segments": [3], "result_once": True,
+            "ending": "single_pass",
+        },
+        tracked_graphics={
+            "tracked_labels": [
+                {"text": "三角龍", "evidence": "verified", "style": "typography"},
+                {"text": "榮耀女武神", "evidence": "verified", "style": "typography"},
+            ],
+            "mask_sheens": [
+                {"target_kind": "subject_object", "subject_class": "battle_top",
+                 "shape": "auto_sequence", "reveal_mode": "black_to_color",
+                 "evidence": "verified left matte"},
+                {"target_kind": "subject_object", "subject_class": "battle_top",
+                 "shape": "auto_sequence", "reveal_mode": "black_to_color",
+                 "evidence": "verified right matte"},
+            ],
+        },
     )
     ok_bt, r_bt = gate_shorts(battle_good)
     check("S-T official vs official uses names only", ok_bt and not r_bt["fails"])
@@ -572,6 +527,34 @@ def _selftest_battle_rules(check, mk, good):
     r_slogan_good = _battle_matchup_failures(slogan_good)
     check("S-U official Go Shoot slogan passes",
           not any("S-U" in f for f in r_slogan_good))
+    unlabeled_result = dict(
+        battle_good,
+        caps_by_seg=battle_caps + [(3, [("BURST FINISH +2", "white")], "impact")],
+    )
+    r_result_missing, _ = _battle_result_findings(unlabeled_result)
+    check("S-V official Finish label requires structured evidence",
+          any("S-V" in f for f in r_result_missing))
+    verified_result = dict(
+        unlabeled_result,
+        battle_result={
+            "finish": "burst",
+            "winner": "三角龍",
+            "human_verified": True,
+            "evidence": {
+                "sequence_reviewed": True,
+                "confidence": 0.95,
+                "first_event": "burst",
+                "opponent_parts_separated": True,
+                "opponent_intact_immediately_before": True,
+                "same_opponent_transition_observed": True,
+                "separation_event_visible": True,
+                "loose_part_preexisting": False,
+                "simultaneous": False,
+            },
+        },
+    )
+    r_result_good, _ = _battle_result_findings(verified_result)
+    check("S-V verified Burst Finish passes", not r_result_good)
 
 def _selftest_gate_rules(check, dummy, mk, good):
     # 片長死區
@@ -697,6 +680,10 @@ def _selftest_caption_rendering(check, mk, good):
     done_noaddr = assert_shorts(mk(addr="", persistent_label_policy="omit"))
     check("omit policy does not attach addr track",
           not any(k == "addr" for _s, _e, _b, k in done_noaddr["caps"]))
+    done_intro = assert_shorts(mk(persistent_label_policy="intro"))
+    check("intro policy attaches a short semantic chip",
+          any(k == "chip" and s >= .3 and e <= 3.01
+              for s, e, _b, k in done_intro["caps"]))
 
 def _selftest_semantic_rules(check, mk, good):
     # ── S-O 字幕節奏（warn 級）雙向驗證（M111：只驗會 warn 抓不到壞掉的規則）

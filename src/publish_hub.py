@@ -2,14 +2,13 @@
 """Unified, searchable publish packages for Shorts, long-form and remixes."""
 from __future__ import annotations
 
-import argparse
 import ast
 import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
-import subprocess
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -22,8 +21,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 from project_paths import discover_project_root, is_within
 from publish_contract import (completion_failures, desired_short_status,
-                              longform_completion_failures,
-                              selftest as contract_selftest)
+                              longform_completion_failures)
 from publishing_copy import build_publish_copy, render_copy_markdown
 from publish_hub_layout import (HUB, HUB_AUDIT, LEGACY_PUBLISHED,
                                 LEGACY_READY as LEGACY_PACKAGE_READY,
@@ -31,10 +29,14 @@ from publish_hub_layout import (HUB, HUB_AUDIT, LEGACY_PUBLISHED,
                                 START_HERE, cleanup_legacy_generated_state,
                                 audit_version_like_media, iter_manifests, migrate_legacy_layout,
                                 package_media, retire_superseded_package_media,
-                                retire_versioned_job_outputs, validate_package)
+                                retire_versioned_job_outputs, root_entry_text,
+                                validate_package)
 from publish_hub_ops import (consolidate_verified_duplicates,
                              create_miaoli_remix_plan, retire_legacy_ready)
 from remix_planner import create_plans as create_remix_plans
+from autonomy_standard import (initialize_control_state,
+                               queue_summary as autonomy_queue_summary,
+                               resolve_review)
 
 
 HERE = Path(__file__).resolve().parent
@@ -47,6 +49,7 @@ STATE_PATH = HERE / "channel_state.json"
 VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v"}
 INVALID = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 ROOT_ENTRY = ROOT / "00_發布中樞_從這裡開始.md"
+WITHDRAWN_PATH = HUB / "_STATE" / "withdrawn_content.json"
 
 
 def _now() -> str:
@@ -67,6 +70,22 @@ def _atomic_text(path: Path, text: str) -> None:
 
 def _atomic_json(path: Path, payload: Any) -> None:
     _atomic_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+
+
+def _root_entry_text() -> str:
+    return root_entry_text(HERE / "publish_hub.py", ROOT)
+
+
+def _withdrawn_state() -> dict[str, Any]:
+    if not WITHDRAWN_PATH.is_file():
+        return {"schema_version": 1, "updated_at": None, "items": []}
+    return json.loads(WITHDRAWN_PATH.read_text(encoding="utf-8-sig"))
+
+
+def _withdrawn_ids() -> set[str]:
+    return {str(row.get("content_id") or "").upper()
+            for row in _withdrawn_state().get("items") or []
+            if row.get("state") == "WITHDRAWN"}
 
 
 def _sha256(path: Path) -> str:
@@ -127,35 +146,56 @@ def load_plan(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
             env[target.id] = _safe_eval(node.value, env)
         except (KeyError, TypeError, ValueError):
             continue
-    return env.get("SPEC", {}), env.get("COPY", {})
+    spec, copy = env.get("SPEC", {}), env.get("COPY", {})
+    if spec and copy:
+        return spec, copy
+    # Newer plans are intentionally modular and may build SPEC/COPY with
+    # helper calls that the conservative AST reader cannot evaluate. These
+    # are trusted local plans, so execute them only as a compatibility
+    # fallback instead of silently publishing a package named "current".
+    runtime = runpy.run_path(str(path))
+    return runtime.get("SPEC", {}), runtime.get("COPY", {})
 
 
-def _short_plan(short_id: int) -> tuple[dict[str, Any], dict[str, Any], Path]:
-    path = SHORTS_ROOT / str(short_id) / "_plan.py"
+def _short_key(short_id: str | int) -> tuple[str, str]:
+    """Normalize a base or split-battle Shorts folder id."""
+    raw = str(short_id).strip()
+    if raw.isdigit():
+        return raw, f"S{int(raw):03d}"
+    head, sep, tail = raw.partition("-")
+    if sep and head.isdigit() and tail and all(part.isdigit() for part in tail.split("-")):
+        return raw, f"S{int(head):03d}-{tail}"
+    raise ValueError(f"invalid Shorts folder id: {short_id!r}")
+
+
+def _short_plan(short_id: str | int) -> tuple[dict[str, Any], dict[str, Any], Path]:
+    folder_key, _ = _short_key(short_id)
+    path = SHORTS_ROOT / folder_key / "_plan.py"
     spec, copy = load_plan(path)
     return spec, copy, path
 
 
-def find_short_source(short_id: int) -> Path | None:
-    current = SHORTS_ROOT / str(short_id) / "_out" / "current.mp4"
+def find_short_source(short_id: str | int) -> Path | None:
+    folder_key, _ = _short_key(short_id)
+    current = SHORTS_ROOT / folder_key / "_out" / "current.mp4"
     if current.is_file():
         return current
     if LEGACY_READY.is_dir():
-        matches = sorted(LEGACY_READY.glob(f"s{short_id}_*.mp4"))
+        matches = sorted(LEGACY_READY.glob(f"s{folder_key}_*.mp4"))
         if matches:
             return matches[0]
     published = VIDEOS / "_planning" / "Shorts_13-18"
-    matches = sorted(published.glob(f"s{short_id}_*.mp4")) if published.is_dir() else []
+    matches = sorted(published.glob(f"s{folder_key}_*.mp4")) if published.is_dir() else []
     if matches:
         return matches[0]
-    out_dir = SHORTS_ROOT / str(short_id) / "_out"
+    out_dir = SHORTS_ROOT / folder_key / "_out"
     candidates = [path for path in out_dir.glob("*.mp4")
                   if all(token not in path.stem.lower() for token in ("_cap", "_vis"))]
     return sorted(candidates)[0] if candidates else None
 
 
-def _short_identity(short_id: int, spec: dict[str, Any], source: Path) -> tuple[str, str]:
-    content_id = f"S{short_id:03d}"
+def _short_identity(short_id: str | int, spec: dict[str, Any], source: Path) -> tuple[str, str]:
+    _, content_id = _short_key(short_id)
     display = str(spec.get("what") or spec.get("place") or spec.get("name") or source.stem)
     return content_id, _slug(display, fallback=source.stem)
 
@@ -306,8 +346,14 @@ def _reuse_or_relocate_package(content_id: str, source: Path, target: Path) -> d
     return None
 
 
-def promote_short(short_id: int, *, status: str = "ready",
+def promote_short(short_id: str | int, *, status: str = "ready",
                   published: dict[str, Any] | None = None) -> dict:
+    _, content_id = _short_key(short_id)
+    if content_id in _withdrawn_ids():
+        raise RuntimeError(
+            f"{content_id} was withdrawn by the creator; use a new content ID "
+            "or an explicit revival workflow"
+        )
     source = find_short_source(short_id)
     if not source:
         raise FileNotFoundError(f"No completed source for Shorts {short_id}")
@@ -330,8 +376,7 @@ def promote_short(short_id: int, *, status: str = "ready",
 
 def register_completed_short(folder_id: str | int, qa: dict[str, Any]) -> dict[str, Any]:
     """Commit a green Shorts build to the single publishing control plane."""
-    short_id = int(folder_id)
-    content_id = f"S{short_id:03d}"
+    short_id, content_id = _short_key(folder_id)
     requested_status = desired_short_status(qa)
     package = promote_short(short_id, status=requested_status)
     registry = rebuild_index()
@@ -346,6 +391,80 @@ def register_completed_short(folder_id: str | int, qa: dict[str, Any]) -> dict[s
         "hub_status": package.get("status"),
         "package": package.get("hub_path"),
         "sha256": package.get("sha256"),
+        "registry": registry.get("hub"),
+        "start_here": _relative(START_HERE),
+    }
+
+
+def register_completed_remix(content_id: str, source: str | Path,
+                             qa: dict[str, Any], *,
+                             spec: dict[str, Any] | None = None,
+                             source_copy: dict[str, Any] | None = None,
+                             plan_path: str | Path | None = None) -> dict[str, Any]:
+    """Commit one technically green remix to the publishing control plane.
+
+    Remixes are first-class release candidates, not loose renders hidden in a
+    planning folder. They keep a distinct ``R###`` identity, remain in the
+    ``review`` bucket until creator approves the aesthetic review, and reuse the
+    same immutable/one-package rules as Shorts and long-form videos.
+    """
+    normalized_id = str(content_id).strip().upper()
+    if not re.fullmatch(r"R\d{3,}", normalized_id):
+        raise ValueError(f"invalid remix content ID: {content_id!r}")
+    media = Path(source).resolve()
+    if not media.is_file() or media.suffix.lower() not in VIDEO_SUFFIXES:
+        raise FileNotFoundError(f"No canonical remix output: {media}")
+    requested_status = desired_short_status(qa)
+    plan = Path(plan_path).resolve() if plan_path else None
+    plan_data: dict[str, Any] = {}
+    if plan and plan.is_file():
+        try:
+            plan_data = json.loads(plan.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            plan_data = {}
+    title = str((spec or {}).get("what") or plan_data.get("title") or media.stem)
+    normalized_spec = {
+        "name": plan_data.get("title") or title,
+        "niche": "auto",
+        "place": "",
+        "what": title,
+        **(spec or {}),
+    }
+    copy = build_publish_copy(normalized_spec, source_copy or {
+        "yt_title": title,
+        "text": title,
+    })
+    if not copy["release_ready"] and requested_status == "ready":
+        requested_status = "review"
+    package = (READY / "remix" / requested_status /
+               f"{normalized_id}_{_slug(str(normalized_spec.get('name') or title), fallback=media.stem)}")
+    immutable = _reuse_or_relocate_package(normalized_id, media, package)
+    payload = immutable or _write_package(
+        media, package,
+        f"{normalized_id}_{_slug(title, fallback=media.stem)}{media.suffix.lower()}",
+        content_id=normalized_id, kind="remix", status=requested_status,
+        spec=normalized_spec, copy=copy, plan_path=plan,
+    )
+    registry = rebuild_index()
+    manifests = _content_manifests(normalized_id)
+    failures: list[dict[str, Any]] = []
+    if len(manifests) != 1:
+        failures.append({"id": normalized_id, "error": "remix must have exactly one package",
+                         "packages": [_relative(path.parent) for path in manifests]})
+    else:
+        failures.extend(validate_package(manifests[0]))
+        if str(payload.get("sha256") or "").lower() != _sha256(media):
+            failures.append({"id": normalized_id, "error": "remix package hash is stale"})
+        if str(payload.get("canonical_source") or "") != _relative(media):
+            failures.append({"id": normalized_id, "error": "remix canonical source is stale"})
+    if failures:
+        raise RuntimeError(f"publishing registration failed for {normalized_id}: {failures}")
+    return {
+        "status": "REGISTERED",
+        "content_id": normalized_id,
+        "hub_status": payload.get("status"),
+        "package": payload.get("hub_path"),
+        "sha256": payload.get("sha256"),
         "registry": registry.get("hub"),
         "start_here": _relative(START_HERE),
     }
@@ -410,8 +529,11 @@ def migrate_ready_shorts() -> list[dict]:
                      if row.get("published") and
                      (match := re.match(r"s(\d+)_", str(row.get("name", "")), re.I))}
     results = []
+    withdrawn = _withdrawn_ids()
     for short_id in sorted(ids - published_ids):
         content_id = f"S{short_id:03d}"
+        if content_id in withdrawn:
+            continue
         existing = _content_manifests(content_id)
         status = "review"
         if len(existing) == 1:
@@ -459,11 +581,7 @@ def _longform_candidates() -> list[tuple[int, Path, str]]:
             except (OSError, ValueError):
                 pass
         candidates.append((number, current, status))
-    legacy = [
-        (1, VIDEOS / "_INBOX" / "橫式-landscape-YT長片" / "1" / "_完成_長片01_AI工具_v1.mp4", "ready"),
-        (2, VIDEOS / "_planning" / "長片02_AI遊戲" / "build" / "out" / "長片02_AI遊戲_v4.mp4", "review"),
-        (3, VIDEOS / "_planning" / "長片03_SocialPost" / "build" / "out" / "長片03_SocialPost_初剪.mp4", "draft"),
-    ]
+    legacy: list[tuple[int, Path, str]] = []  # PUBLIC_FIXTURE: no maintainer legacy paths
     candidates.extend((number, path, status) for number, path, status in legacy
                       if number not in dynamic_ids and path.is_file())
     return candidates
@@ -658,6 +776,9 @@ def rebuild_index() -> dict[str, Any]:
         _atomic_text(base / "INDEX.md", "\n".join(lines) + "\n")
     ready_rows = [row for row in rows if is_within(ROOT / row["package"], READY)]
     published_rows = [row for row in rows if is_within(ROOT / row["package"], PUBLISHED)]
+    initialize_control_state()
+    review_queue = autonomy_queue_summary()
+    active_reviews = len(review_queue.get("active") or [])
     start = [
         "# 發布中樞｜從這裡開始",
         "",
@@ -666,6 +787,8 @@ def rebuild_index() -> dict[str, Any]:
         f"- **準備發布：{len(ready_rows)} 支** → [READY 索引](READY/INDEX.md)",
         f"- **已發布：{len(published_rows)} 支** → [PUBLISHED 索引](PUBLISHED/INDEX.md)",
         f"- **待查證文案：{len(research_queue)} 支** → [_STATE/publish_research_queue.json](_STATE/publish_research_queue.json)",
+        f"- **待 creator 審片：{active_reviews} 支** → [_STATE/hao_review_queue.json](_STATE/hao_review_queue.json)",
+        "- **自動化能力缺口** → [_STATE/autonomy_gap_backlog.json](_STATE/autonomy_gap_backlog.json)",
         "- **機器總表** → [_STATE/publish_registry.json](_STATE/publish_registry.json)",
         "- **遷移／退役紀錄** → [_AUDIT](_AUDIT/)",
         "",
@@ -680,17 +803,7 @@ def rebuild_index() -> dict[str, Any]:
         f"更新時間：{_now()}",
     ]
     _atomic_text(START_HERE, "\n".join(start) + "\n")
-    _atomic_text(ROOT_ENTRY, "\n".join([
-        "# 發布中樞｜專案唯一成片入口",
-        "",
-        "> 不要再進各集 `_out` 找成片。`_out/current.mp4` 是工作主檔，發布只走中樞套件。",
-        "",
-        "- [開啟發布中樞](videos/_PUBLISH_HUB/START_HERE.md)",
-        "- [準備發布清單](videos/_PUBLISH_HUB/READY/INDEX.md)",
-        "- [已發布清單](videos/_PUBLISH_HUB/PUBLISHED/INDEX.md)",
-        "",
-        f"更新時間：{_now()}",
-    ]) + "\n")
+    _atomic_text(ROOT_ENTRY, _root_entry_text())
     payload["start_here"] = _relative(START_HERE)
     payload["root_entry"] = _relative(ROOT_ENTRY)
     payload["hub"] = _relative(HUB)
@@ -721,9 +834,12 @@ def audit() -> dict[str, Any]:
     if not ROOT_ENTRY.is_file():
         failures.append({"error": "missing project-root publishing shortcut",
                          "path": _relative(ROOT_ENTRY)})
-    failures.extend(completion_failures(
+    withdrawn = _withdrawn_ids()
+    completion = completion_failures(
         root=ROOT, shorts_root=SHORTS_ROOT, manifests=manifests
-    ))
+    )
+    failures.extend(row for row in completion
+                    if str(row.get("id") or "").upper() not in withdrawn)
     failures.extend(longform_completion_failures(
         root=ROOT, longform_root=LONGFORM_ROOT, manifests=manifests
     ))
@@ -741,75 +857,128 @@ def audit() -> dict[str, Any]:
             }}
 
 
+def withdraw_content(content_ids: list[str], *, reason: str,
+                     actor: str = "creator") -> dict[str, Any]:
+    """Withdraw unpublished artifacts without deleting media or losing history.
+
+    Withdrawn IDs are excluded from publishing discovery and completion audits.
+    Published packages are immutable and cannot be withdrawn through this path.
+    """
+    normalized = sorted({str(value or "").strip().upper() for value in content_ids})
+    if not normalized or any(not re.fullmatch(r"[SLR]\d{3}", value)
+                             for value in normalized):
+        raise ValueError("content IDs must look like S023, L004, or R001")
+    if not str(reason or "").strip():
+        raise ValueError("withdrawal reason is required")
+    published = {str(row.get("content_id") or "").upper()
+                 for row in _package_rows() if row.get("status") == "published"}
+    conflicts = sorted(set(normalized) & published)
+    if conflicts:
+        raise RuntimeError(f"published content is immutable: {', '.join(conflicts)}")
+    state = _withdrawn_state()
+    items = list(state.get("items") or [])
+    by_id = {str(row.get("content_id") or "").upper(): row for row in items}
+    active = autonomy_queue_summary().get("active") or []
+    resolved_queue_ids: list[str] = []
+    for content_id in normalized:
+        artifacts: list[str] = []
+        match = re.fullmatch(r"S(\d{3})", content_id)
+        if match:
+            current = SHORTS_ROOT / str(int(match.group(1))) / "_out" / "current.mp4"
+            if current.is_file():
+                artifacts.append(_relative(current))
+        row = by_id.get(content_id, {"content_id": content_id})
+        row.update(state="WITHDRAWN", reason=reason, actor=actor,
+                   artifacts=artifacts, updated_at=_now())
+        row.setdefault("withdrawn_at", _now())
+        if content_id not in by_id:
+            items.append(row)
+            by_id[content_id] = row
+        for queued in active:
+            if queued.get("content_id") != content_id:
+                continue
+            resolve_review(str(queued["queue_id"]), actor=actor,
+                           decision=f"WITHDRAWN_BY_CREATOR: {reason}")
+            resolved_queue_ids.append(str(queued["queue_id"]))
+    state.update(schema_version=1, updated_at=_now(), items=items)
+    _atomic_json(WITHDRAWN_PATH, state)
+    rebuild_index()
+    return {"status": "WITHDRAWN", "content_ids": normalized,
+            "ledger": _relative(WITHDRAWN_PATH),
+            "resolved_review_items": resolved_queue_ids}
+
+
+def mark_published(content_id: str, *, date: str | None = None,
+                   platform: str = "reported_by_creator", note: str = "") -> dict[str, Any]:
+    """Atomically move one existing candidate into the immutable published lane.
+
+    This changes publishing state only.  The authoritative media file and its
+    SHA-256 are preserved, and no public upload is performed.
+    """
+    normalized = str(content_id or "").strip().upper()
+    if not re.fullmatch(r"[SLR]\d{3}", normalized):
+        raise ValueError("content_id must look like S021, L004, or R001")
+    matches = _content_manifests(normalized)
+    if len(matches) != 1:
+        raise RuntimeError(f"{normalized} must have exactly one publishing package; found {len(matches)}")
+    manifest = matches[0]
+    row = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    old_package = manifest.parent
+    if is_within(manifest, PUBLISHED):
+        return {"status": "ALREADY_PUBLISHED", "content_id": normalized,
+                "package": _relative(old_package), "sha256": row.get("sha256")}
+    if not is_within(manifest, READY):
+        raise RuntimeError(f"{normalized} is outside READY and cannot be promoted")
+    kind = str(row.get("format") or "").strip()
+    if kind not in {"shorts", "longform", "remix"}:
+        raise RuntimeError(f"{normalized} has unknown format {kind!r}")
+    new_package = PUBLISHED / kind / "published" / old_package.name
+    new_package.parent.mkdir(parents=True, exist_ok=True)
+    if new_package.exists():
+        raise RuntimeError(f"published target already exists: {new_package}")
+    before_sha = str(row.get("sha256") or "")
+    old_package.rename(new_package)
+    new_manifest = new_package / "publish.json"
+    row["status"] = "published"
+    row["hub_path"] = _relative(new_package)
+    row["published"] = {
+        "date": date or None,
+        "reported_on": datetime.now().astimezone().date().isoformat(),
+        "platform": platform,
+        "video_id": None,
+        "url": None,
+        "note": note or "creator confirmed this content was already published; exact date/platform ID not supplied.",
+    }
+    row["updated_at"] = _now()
+    _atomic_json(new_manifest, row)
+    video = new_package / str(row.get("video") or "")
+    if not video.is_file() or _sha256(video) != before_sha:
+        raise RuntimeError(f"published promotion integrity check failed for {normalized}")
+    audit_row = {
+        "schema_version": 1, "action": "mark_published", "content_id": normalized,
+        "from": _relative(old_package), "to": _relative(new_package),
+        "sha256": before_sha, "published": row["published"], "at": _now(),
+    }
+    _atomic_json(HUB_AUDIT / f"mark-published-{normalized}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json", audit_row)
+    rebuild_index()
+    return {"status": "PUBLISHED", "content_id": normalized,
+            "package": _relative(new_package), "sha256": before_sha,
+            "published": row["published"]}
+
+
 def selftest() -> None:
-    assert _slug('a:b/c*', fallback="x") == "a_b_c"
-    assert READY.parent == HUB and PUBLISHED.parent == HUB
-    assert HUB.name == "_PUBLISH_HUB"
-    contract_selftest()
-    print("publish_hub self-test GREEN")
+    from publish_hub_cli import selftest as cli_selftest
+    cli_selftest(sys.modules[__name__])
 
 
 def open_hub() -> dict[str, Any]:
-    HUB.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        os.startfile(str(HUB))  # type: ignore[attr-defined]
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", str(HUB)])
-    else:
-        subprocess.Popen(["xdg-open", str(HUB)])
-    return {"status": "OPENED", "hub": str(HUB), "start_here": str(START_HERE)}
-
-
-def _print(payload: Any) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    from publish_hub_cli import open_hub as cli_open_hub
+    return cli_open_hub(sys.modules[__name__])
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Hao unified publishing hub")
-    subs = parser.add_subparsers(dest="command", required=True)
-    subs.add_parser("sync")
-    subs.add_parser("audit")
-    subs.add_parser("open")
-    migration = subs.add_parser("migrate-layout")
-    migration.add_argument("--apply", action="store_true")
-    subs.add_parser("remix-plan")
-    retire = subs.add_parser("retire-legacy-ready")
-    retire.add_argument("--apply", action="store_true")
-    dedupe = subs.add_parser("dedupe-verified")
-    dedupe.add_argument("--apply", action="store_true")
-    versioned = subs.add_parser("retire-versioned-renders")
-    versioned.add_argument("--apply", action="store_true")
-    subs.add_parser("selftest")
-    args = parser.parse_args(argv)
-    if args.command == "selftest":
-        selftest()
-        return 0
-    if args.command == "sync":
-        hub_migration = migrate_legacy_layout(apply=True)
-        layout = migrate_status_layout()
-        payload = {"hub_migration": hub_migration, "layout_migrations": layout,
-                   "ready_shorts": migrate_ready_shorts(),
-                   "published_shorts": import_published_shorts(),
-                   "longform": import_longform(),
-                   "legacy_miaoli_remix": create_miaoli_remix_plan(),
-                   "remix": create_remix_plans()}
-        payload["registry"] = rebuild_index()
-    elif args.command == "audit":
-        payload = audit()
-    elif args.command == "open":
-        payload = open_hub()
-    elif args.command == "migrate-layout":
-        payload = migrate_legacy_layout(apply=args.apply)
-    elif args.command == "remix-plan":
-        payload = create_remix_plans()
-    elif args.command == "retire-legacy-ready":
-        payload = retire_legacy_ready(apply=args.apply)
-    elif args.command == "dedupe-verified":
-        payload = consolidate_verified_duplicates(apply=args.apply)
-    else:
-        payload = retire_versioned_job_outputs(apply=args.apply)
-    _print(payload)
-    return 0 if payload.get("status", "GREEN") != "RED" else 1
+    from publish_hub_cli import main as cli_main
+    return cli_main(argv, sys.modules[__name__])
 
 
 if __name__ == "__main__":

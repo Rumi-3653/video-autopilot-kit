@@ -1,43 +1,4 @@
-"""
-silent_vlog_maker — Reusable helpers for Silent Vlog / Shorts pipelines.
-
-⚠️ Pipeline scope (2026-05-23)：
-本 package 是 ffmpeg-only pipeline (Path E)。其他 path 在 `capcut-agent-ops`。
-M42 規則：dynamic text / sticker overlay 走 CapCut native，不走本 package drawtext。
-
-Implements R1-R21 rules + audit pipeline (2026-05-24 v3 升級):
-
-| Module | What |
-|---|---|
-| `constants.py` | SAFE_ZONE / TONEMAP_FILTER / YT_SHORTS_ENCODE_ARGS / fonts / colors / curves |
-| `audit.py` ⭐v3 | R1 v2 **11 維度** audit (含 GPS + 真實拍攝時間+TZ + camera + audio) + R13 smart_cut_offset + R14 utc_to_local |
-| `scene_audit.py` 🆕 | M12 chronological + GPS-aware scene clustering（time gap 30min / location 1km radius）|
-| `frame_audit.py` 🆕 | M9/M21/M34 hi-res 640×360 frame extraction + grid + description cache |
-| `audit_report.py` 🆕 | Markdown + JSON full audit report (scene timeline + per-clip detail + cut-plan skeleton) |
-| `text_overlay.py` | R15 + R19 + R21 — Overlay + POSITION_PRESETS + TV_VARIETY_PRESETS |
-| `effects.py` | R20 KenBurns + R17 cinematic + xfade |
-| `pipeline.py` | R16 make_keyframe_grid + R15 load_voice_profile + R9 build_filter_complex |
-
-⭐ **2026-05-24 v3 升級**：解 #003 馬來西亞 vlog 8/18 caption 錯位的根本痛點 — audit 沒系統化抓
-拍攝時間排序 / GPS 地點 / 畫面內容。新 audit pipeline 一鍵跑完輸出完整 report。
-
-Usage (top-level import — recommended):
-    from silent_vlog_maker import (
-        audit_raw_files, ClipAudit,
-        Overlay, POSITION_PRESETS, TV_VARIETY_PRESETS,
-        kenburns_zoom_in, apply_cinematic_grade,
-        make_keyframe_grid, load_voice_profile, build_filter_complex,
-        TONEMAP_FILTER, YT_SHORTS_ENCODE_ARGS,
-    )
-
-Or direct module import (for clarity):
-    from silent_vlog_maker.audit import audit_raw_files, ClipAudit
-    from silent_vlog_maker.text_overlay import Overlay
-    from silent_vlog_maker.pipeline import build_filter_complex
-
-Backward compat:
-    from silent_vlog_maker.helpers import ...  # shim still works
-"""
+'Silent-vlog and vertical-video preprocessing helpers.\n\nPUBLIC_FIXTURE: public documentation contains no maintainer episode history.'
 
 # Re-export everything for top-level convenience
 from .constants import (
@@ -147,7 +108,7 @@ from .screen_rec_cleaner import (
     batch_normalize_broll_folder,
 )
 
-# 🆕 v4.5 (2026-05-25) M64 — shorts_pipeline DELETED. CapCut path universal.
+# 🆕 v4.5 M64 — final build path is the universal Editkin v4 workflow.
 # verify_output 移到 quality_check.py (適用任何 pipeline 出的 mp4)
 from .quality_check import verify_output
 
@@ -230,7 +191,7 @@ __all__ = [
     "DEFAULTS_OBS_CHROME_WIN11", "clean_screen_recording", "clean_voice_pauses",
     "batch_clean_screen_recs", "batch_clean_voice_tracks",
     "normalize_broll_asset", "batch_normalize_broll_folder",  # 🆕 M85 素材入庫
-    # 🆕 v4.5 (M64 — ffmpeg build path deleted, CapCut universal)
+    # 🆕 v4.5 (M64 — Editkin v4 plan/audit/apply/render universal)
     "verify_output",
     "should_use_flower_text", "recommend_caption_style",
     # 🆕 (2026-06-01 訓練) Reels/Shorts 爆色字幕 + 不露臉網感模板

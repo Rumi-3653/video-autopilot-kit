@@ -1,19 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Hao Motion Asset Pack — 可重用動態素材庫。
+"""Reusable motion asset pack (public distribution).
 
-產出 12 個功能型模板，橫式／直式各一套：
-  backgrounds: urban_collage_signal / perspective_grid_rush /
-               halftone_orbit / signal_blueprint
-  overlays:    focus_hud / speed_streaks / scan_sweep / kinetic_marks
-  transitions: diagonal_slash / grid_shutter / signal_glitch / paper_flash
+Builds editable functional motion templates while preserving semantic and deprecation gates.
 
-Overlay 使用黑底 + Screen 混合，而不是巨大 alpha MOV；CapCut/ffmpeg 都能穩定調用。
-所有 loop 動畫以週期函數製作，不移動 AI 母版本身，避免生成靜圖 KenBurns 抖動。
+Defaults are configurable starter values. Public source contains no maintainer
+project result, dated review, private route, transcript or preference evidence.
 
-CLI:
-  python motion_asset_pack.py build --aspect all
-  python motion_asset_pack.py pick --role overlay --aspect portrait --energy 0.8
-  python motion_asset_pack.py list
+PUBLIC_FIXTURE: calibrate with creator-owned media and retain the evidence receipt.
 """
 from __future__ import annotations
 
@@ -52,6 +45,11 @@ PURPLE = (102, 52, 255)
 CYAN = (39, 211, 238)
 YELLOW = (239, 236, 0)
 RED = (255, 45, 87)
+
+# PUBLIC_FIXTURE: starter defaults require creator-owned calibration evidence.
+# 四角框沒有任何資訊功能，反而污染主體。保留檔案只為舊專案可追溯，
+# 但選材器永遠不可再把它放進新計畫。
+RETIRED_ASSET_IDS = {"food_overlay"}
 
 
 from motion_renderers import AssetSpec, SPECS
@@ -200,7 +198,10 @@ def choose_asset(role: str, aspect: str = "landscape", energy: float = .5,
     manifest = load_manifest()
     banned = set(exclude)
     candidates = [a for a in manifest["assets"]
-                  if a["role"] == role and a["aspect"] == aspect and a["id"] not in banned]
+                  if a["role"] == role and a["aspect"] == aspect
+                  and a["id"] not in banned
+                  and a["id"] not in RETIRED_ASSET_IDS
+                  and not str(a.get("status", "active")).startswith("retired")]
     if not candidates:
         raise LookupError(f"no motion asset role={role!r} aspect={aspect!r}")
     candidates.sort(key=lambda a: (
@@ -257,14 +258,9 @@ def plan_asset_cues(energy_curve: list[dict], events: list[dict], format_kind: s
             aspect=aspect, domain=domain,
         )
     payoff = named.get("payoff")
-    if payoff:
-        _append_asset_cue(
-            cues, used, cue_type="payoff_focus", role="overlay",
-            t=payoff["start"], energy=payoff["energy"],
-            reason="payoff 只加一層焦點動態，不遮真實證據",
-            mode="screen_overlay", max_duration=1.2,
-            aspect=aspect, domain=domain,
-        )
+    # 禁止把「題材裝飾 overlay」當成 payoff 的自動獎勵。Overlay 必須由
+    # tracking／proof highlight／subject mask 等語意系統明確產生，並帶
+    # semantic_target；只因進入 payoff 就疊框線、刻度、HUD，屬於無意義噪音。
 
     # 只取兩個真正的 semantic turn；identity_plate 不另塞 transition。
     payoff_start = float(payoff["start"]) if payoff else -999.0
@@ -288,7 +284,7 @@ def plan_asset_cues(energy_curve: list[dict], events: list[dict], format_kind: s
         "aspect": aspect,
         "usage_guardrails": [
             "background 只有在沒有更好 footage 時使用",
-            "overlay 使用 Screen，建議 opacity 20-55%，不得壓住臉、產品、字幕或 proof",
+            "generic decorative overlay 禁止自動插入；overlay 必須有 semantic_target 與可驗證用途",
             "transition 必須有 verified shot pair + 動作或遮擋連續性；沒有證據就 clean cut",
             "同一素材不可連續使用；高能素材後要留乾淨鏡頭",
         ],
@@ -306,6 +302,10 @@ def _self_test() -> None:
                 a = spec.renderer(0, cfg["render"], "general")
                 b = spec.renderer(1, cfg["render"], "general")
                 assert a.tobytes() == b.tobytes(), f"loop mismatch: {aspect}/{spec.id}"
+    plan = plan_asset_cues(
+        [{"name": "payoff", "start": 2.0, "end": 3.0, "energy": .8}],
+        [], "short", "food")
+    assert not [c for c in plan["cues"] if c.get("role") == "overlay"], plan
     assert len({s.id for s in SPECS}) == len(SPECS)
     cold_only = [{"name": "cold_open", "start": 0.0, "end": 1.0, "energy": .9}]
     for domain in ("toy", "travel", "food", "ai", "general"):

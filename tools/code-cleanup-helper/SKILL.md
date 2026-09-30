@@ -1,79 +1,50 @@
 ---
 name: code-cleanup-helper
-description: 以跨平台、read-only 審計器掃描 codebase、prompt、SKILL.md 與 repository，建立 Python 依賴圖並找循環依賴、分層違規、責任熱點、重複函式、過長函式／檔案、命名漂移、私公版 sync、release、broken links、skill metadata 與隱私外洩。使用者說「清理 code」「分析架構」「依賴圖」「找重複」「重構」「skill 太長」「audit repo」「私公版 diff」「版本對齊」「release 前盤點」「規則漂移」時使用。
+description: Read-only code／architecture／repo／release／Skill 審計器；重複、依賴、分層、長責任、sync、資安、資產、Token、GitHub 安全更新與舊版淘汰；R&D measurement provider。
 ---
 
 # Code Cleanup Helper
 
-以可重複執行的 Python 審計取代臨時 Bash 指令。支援 Windows、macOS、Linux；所有檔案以 UTF-8 讀取。
+## Contract
 
-## 硬規則
-
-- Audit 永遠 read-only。
-- 永遠先報告，再等使用者明確確認修復範圍。
-- 未能執行的維度標 `NOT_CHECKED`，不包裝成通過。
-- 不改 `.git/`、測試／CI、license、package metadata，除非使用者明確把它們放進修復範圍。
-- 不 commit、push、force reset、publish release。
+1. Active private Skill 是唯一權威。開始 `check_skill_revision.py capture`，最終 `verify`；`UNSTABLE` 不混用，`STALE` 重讀重驗。
+2. Audit 永遠 read-only。純診斷先報告等授權；已授權實作只取證，不重複詢問；不自行外部或破壞性 mutation。
+3. `FAIL`=已證明阻擋、`REVIEW`=人工判斷、`NOT_CHECKED`=量尺／環境／證據缺口、`PASS`=僅已執行維度；未量測不得包裝為 PASS。
+4. 外部檢查要保存 child executable identity、真實啟動、child exit 與 success marker；父 shell exit 0 不代表通過。
+5. 解析目標絕對路徑；修後重跑同 audit，報告綁定 revision、config、route 與 JSON evidence。
+6. Cleanup 是獨立 provider；選 mode／config 不等於通過。修改、promotion、外部 mutation、完成宣告歸 orchestrator。
+7. 每次分類更新覆蓋（managed／check-only／safe-auto-update／manual-only／no-origin）；URL／檔案不證明或授權更新能力。
+8. Security v2 每個 target 必須覆蓋六控制 planned/executed cells；零 finding、generic check 或自結不補缺格。
+9. 階段收尾／大型產物前查 workspace＋system temp 空間；依 `references/disk-hygiene.md` 交付清理清單。
 
 ## 路由
 
-| 使用者意圖 | Mode | 讀取 |
-|---|---|---|
-| 重複、命名、架構、依賴、模組、函式／檔案太長 | A | `references/mode-a.md` |
-| sync、release、link、drift、handoff | B | `references/mode-b.md` |
-| 完整健檢 | A+B | 兩份都讀 |
-| 要設定例外／機器報告 | 任一 | `references/config-and-report.md` |
+讀適用列；歧義／缺失／超 budget 明示 legacy fallback，保留 critical rule。
 
-## 標準流程
+| 任務 | 讀取 |
+|---|---|
+| duplicate／命名／架構／依賴／長函式 | `references/mode-a.md` |
+| sync／release／link／drift／handoff | `references/mode-b.md` |
+| config、例外、machine report、資產配對 | `references/config-and-report.md` |
+| R&D baseline／promotion／freshness | `references/rd-integration.md` |
+| capability／完整收尾 | `references/capability-obligations.md` |
+| build／installer receipt | `references/build-receipt-audit.md` |
+| security／scanner receipt／secret／extracted payload | `references/security-and-release-hygiene.md` + `references/security-assessment-contract.md` |
+| model／prompt／Token claim | `references/model-context-contract-audit.md` + `references/topics/context-routing-and-memory.md` |
+| 一般跨系統 journey | `references/topics/cross-system-core.md` |
+| 專業媒體／Timeline／成片 | `references/topics/media-workstation.md` |
+| 3D／UV／Unreal | `references/topics/character-3d-audit.md` |
+| 視覺／UI／材質品質 | `references/topics/visual-quality-audit.md` |
+| desktop runtime／背景 job | `references/topics/desktop-runtime.md` |
+| Codex／Claude／MCP 產品流程 | `references/topics/session-native-ai.md` |
+| GitHub updater／回滾／淘汰舊版 | `references/topics/secure-self-update.md`；helper／installer／簽章再加 security＋build |
 
-1. 解析目標絕對路徑；確認存在，不猜 repo。
-2. 執行審計器。Windows 先設 `PYTHONUTF8=1`。
-3. 讀 JSON 證據或人類摘要；需要 semantic 判斷時再讀相關檔案。
-4. 回報 FAIL、REVIEW、NOT_CHECKED、影響與最小修復順序。`REVIEW` 是提醒人工判斷，不是阻擋。
-5. 停下等待確認。使用者回「全做／執行／做」後，才在已報告範圍內修改。
-6. 修完重跑相同 audit；不能只靠肉眼說完成。
+跨類合併必要列；legacy `references/cross-system-integration-audit.md` 記錄原因／成本。維護讀 `references/maintenance.md`。
+
+## 執行
 
 ```powershell
-$env:PYTHONUTF8='1'
-python scripts/audit.py <target> --mode all
 python scripts/audit.py <target> --mode all --format json
-python scripts/audit.py <target> --mode architecture --format json
 ```
 
-只有 CI 或使用者要求 fail-fast 時加 `--strict`。預設 exit 0 只代表 audit 成功跑完。
-
-## 專用檢查器
-
-```powershell
-python scripts/check_links.py <target>
-python scripts/check_drift.py <target>
-python scripts/check_sync.py <target>
-python scripts/self_test.py
-```
-
-## 報告格式
-
-用短表格輸出：
-
-| 狀態 | 維度 | 發現 | 證據 | 建議 |
-|---|---|---|---|---|
-
-只列最高優先的 3–10 筆；完整清單留在 JSON。結尾必須是單一 next action，例如「回『修 P0』後我才修改」。
-
-## 判讀邊界
-
-- Exact duplicate、Python import cycle、設定式 layer violation、broken link、ID range、sync diff 可由 script 判定。
-- 超過 severe 門檻才是 `FAIL`；warning 至 severe 之間是 `REVIEW`。不要為了消除提醒而機械式拆函式。
-- 例外必須含 path、function name、max lines、理由、到期日；例外仍顯示為 `REVIEW`，不會隱藏技術債。
-- Semantic duplicate、架構是否值得抽象、公開文件是否講清楚，必須由 agent 讀上下文判斷。
-- 動態 import、執行期 service lookup、跨語言呼叫與資料流責任不在 Python AST 圖內；未另查不得宣稱完整架構通過。
-- PASS 數量不等於架構最優。若理應存在的依賴邊沒有出現在圖上，先把它當量測失敗；用 `required_dependencies` 加正／負 fixture，修解析器後才繼續產品重構。
-- 平台／API／法律等時效事實不靠本地 regex 宣稱正確；需要時另查權威來源。
-
-## 維護
-
-- 新的 deterministic 檢查先加到 `scripts/audit_core.py`，再補 `self_test.py`；量測本身沒有對應 fixture 時不得拿來阻擋重構。
-- 子目錄可直接執行的 Python script 常用 bare sibling import；解析時先保留真正 top-level absolute import，再 fallback 到同目錄 module。兩種情境都必須有 fixture，避免修一邊壞另一邊。
-- Cleanup 也必須檢查「檢查器的計分與輸出合約」：新增／移除 gate 後，分數分母必須由實際 max points 計算；宣稱 JSON 的 CLI 只能輸出一份可解析文件。任何會製造假滿分、吞掉失敗或污染 JSON 的問題都先修量尺、補回歸測試，再繼續產品開發。
-- 專案特有事實放目標 repo 的 `audit.config.json`，不要 hardcode 到通用引擎。
-- `agents/openai.yaml` 改動後重新跑 skill-creator 的 `quick_validate.py`。
+僅 CI／fail-fast 加 `--strict`。普通 `REVIEW` 不阻擋；完整收尾由 R&D 收斂 review、freshness、obligations。未解析的非 Python graph 保持 `NOT_CHECKED`。輸出 3–10 個最高優先 finding，完整清單留 JSON；GitHub URL 不授權下載執行。

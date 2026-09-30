@@ -16,7 +16,7 @@ M96: 美食/旅遊直式 Shorts pipeline（純 ffmpeg）— silent footage → �
               (5.0, 22.0, [('淺水灣',' w'.strip()), ('新北市三芝區','w')], 'addr')],
         bgm='D:/.../assets/bgm/chill-01.mp3', out='short.mp4', vol=0.42)
 """
-import subprocess, os, re, shutil, json, sys
+import subprocess, os, re, shutil, json, sys, hashlib
 
 _AUTOPILOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _AUTOPILOT not in sys.path:
@@ -49,11 +49,10 @@ EMOJI_RE = re.compile(
 def strip_emoji(s):
     return EMOJI_RE.sub("", s)
 
-# ── 多色重點字（用戶要求重點字不同色）= ASS inline color（BGR），必包 {} ──
+# ── Profile-selected emphasis colors use valid ASS inline BGR tags ──
 COLOR_VARIETY = {
     'w': r'{\c&H00FFFFFF&}',   # 白
-    # 2026-06-24 配色 v2：硬色→可愛色（珊瑚/杏桃/薄荷）+ 新增 粉/藍/紫/奶油。
-    # 全片仍保留厚黑描邊(Outline 10) → 再亮再可愛也清楚不糊。Hao「太紅太橘太綠」回饋。
+    # PUBLIC_FIXTURE: use a high-contrast outlined accent palette and validate it on source frames.
     'r': r'{\c&H6B6BFF&}',     # 珊瑚紅 RGB FF6B6B（原硬紅 FF3B30）
     'o': r'{\c&H7AB1FF&}',     # 杏桃橘 RGB FFB17A（原硬橘 FF8C00）
     'y': r'{\c&H3FD2FF&}',     # 奶油黃 RGB FFD23F（原硬黃 FFD60A）
@@ -64,16 +63,13 @@ COLOR_VARIETY = {
     'c': r'{\c&HE6F4FF&}',     # 奶油白 RGB FFF4E6（新，比純白暖）
 }
 
-# ── niche → 配色 / 字體 對照（2026-06-24 寫死；丟素材自動套，跟 BGM 那套同理）──
-# 🔒 Hao 2026-07-02 white-first 鐵則：「字的顏色太多了。主要是白色，有重點跟重要資訊再用有色字。」
+# ── Niche palette/font starter map; project profiles may override it ──
+# PUBLIC_FIXTURE: use white-first captions; reserve accents for verified emphasis and key facts.
 #   → palette 語意改為【候選強調色】不是【輪流全上】：每支 Short 取 palette[0] 當唯一主強調色
 #     （全支同色，只給【重點】詞）、palette[1] 給【重要資訊】（數字/地名/價格），其餘一律白 'w'。
 #     整行上色 / 逐重點輪播 4 色 = 🚫 禁止預設。交付前跑 shorts_captions.audit_color_ratio()
 #     （有色字符 ≤35%、非白色 ≤2 色）沒過不交。
-# 好記的別名 -> 單字母鍵。2026-07-29：_plan.py 骨架與人手寫的 plan 常寫
-# "gold"/"white" 這類全名，舊版會**靜默退回白字** —— 「重點=金」這個設計
-# 從頭到尾沒表達出來，成片看起來完全正常、gate 也不擋，只有把 .ass 拆開
-# 比對顏色碼才看得出來（實測 3 支中招）。
+# PUBLIC_FIXTURE: aliases prevent full-name palette tokens from silently falling back; verify emitted ASS colors.
 COLOR_ALIAS = {
     "white": "w", "gold": "y", "yellow": "y", "red": "r", "coral": "r",
     "orange": "o", "apricot": "o", "green": "g", "mint": "g",
@@ -166,13 +162,15 @@ def _ass_filter(ass_basename, workdir, fonts_dir=None):
         rel = '_fonts'
     return f'ass={ass_basename}:fontsdir={rel}'
 _MAIN_POS = r'{\an5\pos(540,1180)}'   # 中下置中（避上 384 / 下 1440 SHORTS_SAFE_ZONE）
-_HOOK_POS = r'{\an5\pos(540,1100)}'   # hook 高一點，與後續字幕形成位置層級
+_HOOK_POS = r'{\an5\pos(540,455)}'    # hook 在平台安全區下緣；不得蓋手持主體／追蹤資訊
 _SUB_POS  = r'{\an5\pos(540,1270)}'
 _ADDR_POS = r'{\an5\pos(540,1390)}'   # 底部安全區地址
+_CHIP_POS = r'{\an7\pos(82,420)}'     # 左上功能資訊卡；避平台頂部與右側 UI
 _RENDER_KINDS = {
-    'main', 'hook', 'sub', 'addr', 'impact', 'ribbon', 'float_left', 'float_right',
+    'main', 'hook', 'sub', 'addr', 'impact', 'impact_approved', 'ribbon',
+    'float_left', 'float_right', 'chip',
 }
-# MAIN 124px（2026-06-22「字太小」回饋放大；原 82）。⚠️ 上限約 124：WrapStyle=2 不自動換行，
+# PUBLIC_FIXTURE: caption size is a configurable starter constrained by safe-area geometry.
 # \an5+\pos(540,) 置中可用全寬 1080，最長 8 字 ×124≈1008px（±504 落在 36..1044）剛好不衝框；
 # >130 的 8 字行會被裁掉。要更大就得把長句拆兩行（加 \N）。地址 58px（次要資訊不必最大）。
 
@@ -187,7 +185,7 @@ def _header(font="Noto Sans TC", theme="general"):
     cfg = art.resolve_theme(theme)
     accent = _ass_bgr(cfg["accent"])
     return f"""[Script Info]
-Title: Hao Signal Grid / {cfg['key']}
+Title: creator Signal Grid / {cfg['key']}
 ScriptType: v4.00+
 PlayResX: 1080
 PlayResY: 1920
@@ -196,12 +194,13 @@ WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: MAIN,{font},124,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,10,4,5,40,40,0,1
-Style: HOOK,{font},134,&H00FFFFFF,{accent},&H5808080A,-1,0,0,0,100,100,0,0,3,7,2,5,42,42,0,1
+Style: HOOK,{font},116,&H00FFFFFF,{accent},&H5808080A,-1,0,0,0,100,100,0,0,3,6,2,5,64,64,0,1
 Style: SUB,{font},112,&H00FFFFFF,&H00000000,&H30000000,-1,0,0,0,100,100,0,0,1,10,3,5,44,44,0,1
 Style: ADDR,{font},58,&H00FFFFFF,&H00000000,&HB0000000,-1,0,0,0,100,100,0,0,3,9,0,5,40,40,0,1
 Style: IMPACT,{font},190,&H00FFFFFF,&H00000000,&H50000000,-1,0,0,0,100,100,0,0,1,12,7,5,36,36,0,1
 Style: RIBBON,{font},102,&H00FFFFFF,{accent},&H90000000,-1,0,0,0,100,100,1,0,3,8,2,5,48,48,0,1
 Style: FLOAT,{font},124,&H00FFFFFF,&H00000000,&H48000000,-1,0,0,0,100,100,1,0,1,10,6,5,48,48,0,1
+Style: CHIP,{font},58,&H00FFFFFF,&H00000000,&HBC101217,-1,0,0,0,100,100,1,0,3,5,0,7,36,36,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -243,26 +242,80 @@ def _dialogue(layer, start, end, style, tags, body):
         layer, _ts(start), _ts(end), style, tags, body)
 
 
-def _caption_units(segs):
-    """Approximate rendered width in ems for safe-area-aware kinetic text."""
+def _line_units(text):
+    """Approximate one rendered line in ems; CJK is full width."""
     units = 0.0
-    for text, _color in segs:
-        for ch in strip_emoji(str(text)):
-            if ch.isspace():
-                units += .35
-            elif ord(ch) < 128:
-                units += .58
+    for ch in text:
+        if ch.isspace():
+            units += .35
+        elif ord(ch) < 128:
+            units += .58
+        else:
+            units += 1.0
+    return units
+
+
+def _caption_units(segs, wrap_chars=0):
+    """Return the widest rendered line, after the same wrapping as ASS output."""
+    body = _plain_body(segs, wrap_chars)
+    return max(1.0, *(_line_units(line) for line in body.split(r'\N')))
+
+
+def _split_caption_lines(segs, wrap_chars=0):
+    """Split caption segments into independently positioned colored lines."""
+    chars = []
+    for text, color in segs:
+        chars.extend((ch, color) for ch in strip_emoji(str(text)))
+    visible = [i for i, (ch, _color) in enumerate(chars) if not ch.isspace()]
+    split_at = None
+    if wrap_chars and len(visible) > wrap_chars and not any(ch == '\n' for ch, _ in chars):
+        split_at = visible[len(visible) // 2]
+    raw_lines, current = [], []
+    for index, item in enumerate(chars):
+        ch, color = item
+        if (split_at is not None and index == split_at) or ch == '\n':
+            if current:
+                raw_lines.append(current)
+                current = []
+            if ch == '\n':
+                continue
+        current.append((ch, color))
+    if current:
+        raw_lines.append(current)
+    output = []
+    for line in raw_lines or [[('', 'w')]]:
+        merged = []
+        for ch, color in line:
+            if merged and merged[-1][1] == color:
+                merged[-1] = (merged[-1][0] + ch, color)
             else:
-                units += 1.0
-    return max(1.0, units)
+                merged.append((ch, color))
+        output.append(merged)
+    return output
 
 
-def _kinetic_tags(kind, shadow=False, text_units=1.0):
+def _kinetic_tags(kind, shadow=False, text_units=1.0, line_index=0, line_count=1):
     """原生 ASS pop/move/rotate；shadow layer 做假擠壓厚度，形成 2.5D 浮空感。"""
     if kind == 'impact':
-        x, y = (550, 954) if shadow else (540, 940)
-        return (r'{\an5\pos(%d,%d)\fad(55,95)\fscx70\fscy70'
-                r'\t(0,150,\fscx112\fscy112)\t(150,290,\fscx100\fscy100)}') % (x, y)
+        # Cross-platform portrait typography safe area: keep every visible
+        # pixel (glyph + 12 px outline + 7 px shadow + 10 px depth offset) at
+        # least about 10% away from both sides, including the pop overshoot.
+        # 1080 * .8 = 864.  Each impact line is positioned independently so
+        # horizontal fitting never collapses the vertical leading between lines.
+        decorated_width = 190 * max(1.0, text_units) + 58
+        peak_scale = max(44, min(100, int(86400 / decorated_width)))
+        final_scale = max(40, min(94, int(peak_scale / 1.04)))
+        start_scale = max(32, int(final_scale * .72))
+        line_gap = 180
+        y = 940 + int((line_index - (line_count - 1) / 2.0) * line_gap)
+        x = 540
+        if shadow:
+            x += 10
+            y += 14
+        return (r'{\an5\pos(%d,%d)\fad(55,95)\fscx%d\fscy%d'
+                r'\t(0,150,\fscx%d\fscy%d)\t(150,290,\fscx%d\fscy%d)}') % (
+                    x, y, start_scale, start_scale, peak_scale, peak_scale,
+                    final_scale, final_scale)
     if kind == 'ribbon':
         # RIBBON uses BorderStyle=3, so its box must stay inside the horizontal
         # safe area as well as the glyphs.  Centre the hold at x=540 and scale
@@ -272,6 +325,12 @@ def _kinetic_tags(kind, shadow=False, text_units=1.0):
         return (r'{\an5\move(430,1035,540,995,0,260)\frz-4\fad(70,110)'
                 r'\fscx%d\fscy%d\t(0,220,\fscx%d\fscy%d\frz-2)}') % (
                     start_scale, start_scale, final_scale, final_scale)
+    if kind == 'chip':
+        # Functional location / price / step label. It enters once, settles,
+        # then leaves; unlike the retired decorative overlay it never spans the
+        # whole frame and must carry actual editorial information.
+        return (r'{\an7\move(54,420,82,420,0,180)\fad(65,100)'
+                r'\fscx92\fscy92\t(0,180,\fscx100\fscy100)}')
     if kind == 'float_left':
         x1, y1, x2, y2, angle = (326, 974, 385, 914, -6)
     else:
@@ -286,7 +345,7 @@ def _kinetic_tags(kind, shadow=False, text_units=1.0):
 def build_multicolor_ass(blocks, out_path, font="Noto Sans TC", theme="general"):
     """blocks: list of (start, end, segs, kind)。
     segs=[(text,color), ...] color∈ w/r/o/y/g/b/p/v/c（白/珊瑚/杏桃/黃/薄荷/天空藍/泡泡粉/葡萄紫/奶油白；'\\n' 換行）。
-    kind='main'|'hook'|'sub'|'addr'|'impact'|'ribbon'|'float_left'|'float_right'。
+    kind='main'|'hook'|'sub'|'addr'|'impact'|'ribbon'|'float_left'|'float_right'|'chip'。
     font: 標題字體 family name（預設 Noto Sans TC；niche 對應見 NICHE_FONTS，須有繁中 M38）。
     自動 strip_emoji（M38 防呆 — 不靠人記得不放 emoji）。"""
     lines = [_header(font, theme)]
@@ -294,20 +353,57 @@ def build_multicolor_ass(blocks, out_path, font="Noto Sans TC", theme="general")
         if kind not in _RENDER_KINDS:
             raise AssertionError("unknown caption kind %r -- valid: %s"
                                  % (kind, "/".join(sorted(_RENDER_KINDS))))
-        if kind in ('impact', 'float_left', 'float_right'):
-            wrap = 6 if kind == 'impact' else 0
-            body = _colored_body(segs, wrap)
-            plain = _plain_body(segs, wrap)
-            style = 'IMPACT' if kind == 'impact' else 'FLOAT'
+        if kind == 'impact_approved':
+            # A human-approved composition is evidence, not a suggestion.
+            # Preserve creator's accepted v1 hero typography exactly; safety gates
+            # may reject a real overflow, but must not pre-emptively redesign it.
+            body = _colored_body(segs)
+            plain = _plain_body(segs)
+            shadow = (r'{\an5\pos(550,954)\fad(55,95)\fscx70\fscy70'
+                      r'\t(0,150,\fscx112\fscy112)'
+                      r'\t(150,290,\fscx100\fscy100)}'
+                      r'{\c&H00111116&}')
+            approved = (r'{\an5\pos(540,940)\fad(55,95)\fscx70\fscy70'
+                        r'\t(0,150,\fscx112\fscy112)'
+                        r'\t(150,290,\fscx100\fscy100)}')
+            lines.append(_dialogue(0, start, end, 'IMPACT', shadow, plain))
+            lines.append(_dialogue(2, start, end, 'IMPACT', approved, body))
+            continue
+        if kind == 'impact':
+            caption_lines = _split_caption_lines(segs, wrap_chars=6)
+            for line_index, line_segs in enumerate(caption_lines):
+                body = _colored_body(line_segs)
+                plain = _plain_body(line_segs)
+                text_units = _caption_units(line_segs)
+                tags = dict(text_units=text_units, line_index=line_index,
+                            line_count=len(caption_lines))
+                shadow = _kinetic_tags(kind, shadow=True, **tags) + r'{\c&H00111116&}'
+                lines.append(_dialogue(0, start, end, 'IMPACT', shadow, plain))
+                lines.append(_dialogue(
+                    2, start, end, 'IMPACT', _kinetic_tags(kind, **tags), body))
+            continue
+        if kind in ('float_left', 'float_right'):
+            body = _colored_body(segs)
+            plain = _plain_body(segs)
+            text_units = _caption_units(segs)
+            style = 'FLOAT'
             # 先畫深色位移層，再畫主層；比單純 drop shadow 更像浮在畫面前。
-            shadow = _kinetic_tags(kind, shadow=True) + r'{\c&H00111116&}'
+            shadow = _kinetic_tags(kind, shadow=True, text_units=text_units) + r'{\c&H00111116&}'
             lines.append(_dialogue(0, start, end, style, shadow, plain))
-            lines.append(_dialogue(2, start, end, style, _kinetic_tags(kind), body))
+            lines.append(_dialogue(
+                2, start, end, style,
+                _kinetic_tags(kind, text_units=text_units), body))
             continue
         if kind == 'ribbon':
             body = _colored_body(segs)
             lines.append(_dialogue(
                 2, start, end, 'RIBBON',
+                _kinetic_tags(kind, text_units=_caption_units(segs)), body))
+            continue
+        if kind == 'chip':
+            body = _colored_body(segs)
+            lines.append(_dialogue(
+                2, start, end, 'CHIP',
                 _kinetic_tags(kind, text_units=_caption_units(segs)), body))
             continue
         style = {'addr': 'ADDR', 'hook': 'HOOK', 'sub': 'SUB'}.get(kind, 'MAIN')
@@ -515,7 +611,22 @@ def _apply_motion_asset_cues(video_in, visual_plan, base, total):
     每顆 cue 分開編一次，換素材或壞檔時會大聲失敗，不靜默交付半套效果。
     """
     cues = ((visual_plan or {}).get("motion_assets") or {}).get("cues") or []
-    cues = [c for c in cues if c.get("role") in ("overlay", "transition")]
+    semantic_overlay_contracts = {
+        "tracked_label", "proof_highlight", "subject_masked_sheen",
+        "particle_payoff", "location_or_price_tag",
+    }
+
+    def _eligible(cue):
+        role = cue.get("role")
+        if role == "transition":
+            return True
+        if role != "overlay":
+            return False
+        # 防止舊 visual plan 把無語意題材框線重新帶回成片。真正 overlay
+        # 必須說清楚它跟哪個主體／證據綁定，及其功能類型。
+        return bool(cue.get("semantic_target")) and cue.get("overlay_contract") in semantic_overlay_contracts
+
+    cues = [c for c in cues if _eligible(c)]
     if not cues:
         return video_in
     current = video_in
@@ -620,7 +731,12 @@ def build_one_short(segs, caps, bgm, out, vol=0.42, fade=1.2, bgm_start='auto',
     # ── 視覺層快取（2026-07-29 R6）：迭代最常見的是「改字幕/換 BGM 重 build」，
     # segs 沒動就不必重跑最貴的 concat+encode。key=segs 全量 + 各來源檔 mtime，
     # 存 sidecar json；任何一項變了就重編，**寧可多編不可錯用**。
-    _vis_key = {"segs": [[p, ss, d] for p, ss, d in segs],
+    # Bind the cache to the renderer implementation as well as media inputs.
+    # Otherwise a normalization/grade/layout fix can keep reusing pixels made
+    # by an older runtime and make a genuine system upgrade look ineffective.
+    _renderer_sha = hashlib.sha256(open(__file__, 'rb').read()).hexdigest()
+    _vis_key = {"renderer_sha256": _renderer_sha,
+                "segs": [[p, ss, d] for p, ss, d in segs],
                 "mtimes": [os.path.getmtime(p) for p, _s, _d in segs],
                 "color_system": color_system,
                 "grade_filters": grade_filters}
@@ -724,7 +840,14 @@ if __name__ == '__main__':
     assert '🪲' not in txt and '📍' not in txt, 'emoji 沒被 strip'
     assert strip_emoji('a🪲b📍c') == 'abc'
     assert 'Style: IMPACT' in txt and 'Style: RIBBON' in txt and 'Style: FLOAT' in txt
-    assert r'\fscx70\fscy70' in txt and r'\move(326,974,385,914' in txt
+    assert r'\move(326,974,385,914' in txt
+    # PUBLIC_FIXTURE: synthetic caption used only for safe-area regression.
+    _demo_route_lines = _split_caption_lines(
+        [('示範城一天跑 4 站', 'w'), ('\n一路散步走到河畔', 'r')], 6)
+    assert len(_demo_route_lines) == 2 and _caption_units(_demo_route_lines[1]) == 8.0
+    _safe_impact = _kinetic_tags(
+        'impact', text_units=8.0, line_index=1, line_count=2)
+    assert r'\pos(540,1030)' in _safe_impact and r'\fscx54\fscy54' in _safe_impact
     assert txt.count('Dialogue:') == 7, 'impact/float 必須各有 shadow+main 兩層'
     try:
         build_multicolor_ass([(0, 1, [('錯', 'w')], 'explode')], p)

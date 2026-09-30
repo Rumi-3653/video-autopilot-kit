@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Hao Cinematic Wave — 跨題材節奏導演。
+"""creator Cinematic Wave — 跨題材節奏導演。
 
 把自動剪輯從「固定每 N 秒塞效果」改成三層規劃：
 1. macro：cold open → build → breath → payoff 的能量波；
@@ -7,7 +7,7 @@
 3. micro：語意字卡、motivated transition、J/L cut、room tone、foley 與音樂重擊。
 
 輸出 deterministic JSON，可供 Shorts renderer、長片 PLAN 與 QA 共用。
-這是從公開影片與通用電影剪輯原理歸納出的 Hao 自有系統，不複製任何頻道的
+這是從公開影片與通用電影剪輯原理歸納出的 creator 自有系統，不複製任何頻道的
 logo、字卡、音效包、逐鏡腳本或品牌版式。
 """
 from __future__ import annotations
@@ -17,6 +17,7 @@ import json
 import os
 import random
 import tempfile
+from pathlib import Path
 
 from art_direction import THEMES, resolve_theme
 from aesthetic_score import resolve_style_route
@@ -35,12 +36,13 @@ from editorial_templates import STYLES as EDITORIAL_STYLES, resolve_style as res
 from motion_asset_pack import plan_asset_cues
 from template_compiler import compile_template_program
 from mediastorm_craft import apply_transition_decisions, compile_craft_plan
-from visual_master import plan_color_system, plan_trend_system
+from visual_style_router import (plan_color_system, plan_filter_system,
+                                 plan_trend_system)
 from visual_plan_support import (audio_plan as _audio_plan,
+                                 PROFILES, SEMANTIC_CARDS,
+                                 shot_selection_policy,
                                  template_roles as _template_roles,
                                  visual_guardrails as _visual_guardrails)
-
-from visual_profiles import PROFILES, SEMANTIC_CARDS
 
 def _caption_rows(captions) -> list[dict]:
     rows = []
@@ -49,7 +51,13 @@ def _caption_rows(captions) -> list[dict]:
             rows.append({"start": float(c.get("start", c.get("s", 0))),
                          "end": float(c.get("end", c.get("e", 0))),
                          "text": str(c.get("text", "")),
-                         "source_kind": str(c.get("kind", c.get("source_kind", "main")))})
+                         "source_kind": str(c.get("kind", c.get("source_kind", "main"))),
+                         # Preserve composition evidence used by the caption
+                         # director.  Dropping this bit previously let a clean
+                         # tracked showcase hook be promoted back into a giant
+                         # centre-screen IMPACT title.
+                         "tracked_subject_overlaps": bool(
+                             c.get("tracked_subject_overlaps", False))})
         elif len(c) >= 3:
             rows.append({"start": float(c[0]), "end": float(c[1]), "text": str(c[2]),
                          "source_kind": str(c[3]) if len(c) > 3 else "main"})
@@ -216,7 +224,7 @@ def _assemble_visual_plan(*, duration: float, domain: str, theme: str,
                           sequence_plan: list[dict], audio_plan: dict,
                           motion_assets: dict, caption_system: dict,
                           shot_dynamics_system: dict, color_system: dict,
-                          trend_system: dict) -> dict:
+                          trend_system: dict, filter_system: dict) -> dict:
     payoff = next(a for a in curve if a["name"] == "payoff")
     template_aspect = "portrait" if format_kind == "short" else "landscape"
     compiled_style = template_program["plans"][0]["route"]["style"]
@@ -245,13 +253,24 @@ def _assemble_visual_plan(*, duration: float, domain: str, theme: str,
             "format_rule": aesthetic_route["format_rule"],
             "formal_benchmarks": aesthetic_route["formal_benchmarks"],
             "benchmark_rule": "MrBeast 資訊能量與影視颶風電影工藝在長片與短片都必須評分；只調整權重，不取消任一軸。",
-            "parity_claim_policy": "只對有參考時間碼、素材前提、輸出、逐幀 QA 與 Hao 審片的單一效果宣稱功能對等；禁止籠統宣稱全部 100% 複製。",
+            "parity_claim_policy": "只對有參考時間碼、素材前提、輸出、逐幀 QA 與 creator 審片的單一效果宣稱功能對等；禁止籠統宣稱全部 100% 複製。",
             "rule": "跨長短片共用母美術標準；依格式調整權重，不照抄參考圖。",
         },
         "design_system_v6": design_system_v6,
         "mediastorm_craft": mediastorm_craft,
         "high_information_system": high_information_system,
         "three_d_system": three_d_system,
+        "programmatic_runtime": {
+            "schema": "hao.motion-composition/v1",
+            "engine": "composition_runtime.py",
+            "implementation": "self_authored",
+            "scope": "all_formats_all_domains",
+            "clock": "integer_frame_only",
+            "third_party_video_frameworks": "benchmark_only_not_runtime_dependencies",
+            "composition": "current_composition.json",
+            "render_graph": "current_render_graph.json",
+            "status": "PLANNED",
+        },
         "hook_plan": {
             "strategy": "result_first_cold_open", "visual": profile["hook"],
             "promise_deadline": next(a["end"] for a in curve if a["name"] == "promise"),
@@ -266,6 +285,7 @@ def _assemble_visual_plan(*, duration: float, domain: str, theme: str,
         },
         "events": events, "motion_assets": motion_assets, "caption_system": caption_system,
         "color_system": color_system,
+        "filter_system": filter_system,
         "trend_system": trend_system,
         "shot_dynamics_system": shot_dynamics_system,
         "guardrails": _visual_guardrails(domain),
@@ -275,7 +295,8 @@ def _assemble_visual_plan(*, duration: float, domain: str, theme: str,
 def plan_visual_rhythm(duration: float, captions=None, genre: str = "auto", seed: object = 0,
                        format: str = "auto", context_text: str = "",
                        color_profile: str | None = None,
-                       color_strength: float | None = None) -> dict:
+                       color_strength: float | None = None,
+                       shot_style: str = "auto") -> dict:
     duration = float(duration)
     if duration <= 0:
         raise ValueError("duration must be > 0")
@@ -309,6 +330,7 @@ def plan_visual_rhythm(duration: float, captions=None, genre: str = "auto", seed
         strength_override=color_strength,
     )
     trend_system = plan_trend_system(domain, format_kind)
+    filter_system = plan_filter_system(domain, format_kind, color_system["profile"])
     aesthetic_route = resolve_style_route(domain, format_kind)
     design_system_v6 = compile_design_recipe(
         domain, format_kind, "first_frame",
@@ -360,8 +382,11 @@ def plan_visual_rhythm(duration: float, captions=None, genre: str = "auto", seed
         sequence_plan=sequence_plan, audio_plan=audio_plan,
         motion_assets=motion_assets, caption_system=caption_system,
         shot_dynamics_system=shot_dynamics_system, color_system=color_system,
-        trend_system=trend_system,
+        trend_system=trend_system, filter_system=filter_system,
     )
+    # Style is a story choice, separate from topic/domain. Captions cannot
+    # prove facial reactions, camera movement, available audio, or source rights.
+    plan["shot_selection"] = shot_selection_policy(shot_style)
     errors = validate_visual_plan(plan)
     if errors:
         raise AssertionError("visual plan invalid: " + "; ".join(errors))
@@ -446,8 +471,8 @@ def _validate_template_system(plan: dict, expected_aspect: str) -> list[str]:
 
 def _validate_aesthetic_system(plan: dict) -> list[str]:
     bad, system = [], plan.get("aesthetic_system") or {}
-    if system.get("standard_id") != "hao-aesthetic-standard":
-        bad.append("missing Hao aesthetic standard")
+    if system.get("standard_id") != "public-aesthetic-standard":
+        bad.append("missing creator aesthetic standard")
     if not system.get("primary_family") or not system.get("allowed_templates"):
         bad.append("incomplete aesthetic style route")
     style = (plan.get("template_system") or {}).get("style")
@@ -469,10 +494,12 @@ def _validate_aesthetic_system(plan: dict) -> list[str]:
     if any(row.get("selected") != "clean_cut" for row in transitions):
         bad.append("visual planning cannot approve expressive transitions before shot-pair evidence")
     compiled = plan.get("design_system_v6") or {}
-    if compiled.get("compiler") != "hao-design-system-v6":
+    if compiled.get("compiler") != "public-design-system-v6":
         bad.append("missing v6 design DNA compiler")
-    if (compiled.get("source") or {}).get("reference_count") != 47:
-        bad.append("v6 design DNA must route all 47 abstract references")
+    source = compiled.get("source") or {}
+    partition = source.get("learning_partition") or {}
+    if not source.get("reference_count") or source.get("reference_count") != sum(partition.values()):
+        bad.append("v6 design DNA source count must match its public learning partition")
     if (compiled.get("route") or {}).get("primary_family") != system.get("primary_family"):
         bad.append("v6 design route disagrees with aesthetic system")
     information = plan.get("high_information_system") or {}
@@ -508,6 +535,9 @@ def validate_visual_plan(plan: dict) -> list[str]:
         bad.append("unknown domain")
     if plan.get("theme") not in THEMES:
         bad.append("unknown theme")
+    shot_policy = plan.get("shot_selection") or {}
+    if shot_policy.get("status") not in {"STYLE_CHOICE_REQUIRED", "AWAITING_SHOT_EVIDENCE"} or shot_policy.get("selected_shots"):
+        bad.append("shot selection must remain an evidence-pending, non-applying draft")
     bad.extend(_validate_events(plan.get("events", []), duration))
     bad.extend(_validate_energy_curve(plan.get("energy_curve") or [], duration))
     if any(len(seq.get("shot_pattern") or []) < 3
@@ -527,8 +557,24 @@ def validate_visual_plan(plan: dict) -> list[str]:
     trend = plan.get("trend_system") or {}
     if not trend.get("dominant_signal") or not trend.get("limit"):
         bad.append("missing restrained trend route")
+    filters = plan.get("filter_system") or {}
+    if filters.get("scope") != "all_formats_all_domains":
+        bad.append("filter library must apply to every format and domain")
+    if filters.get("grade") != color.get("profile"):
+        bad.append("filter grade route must match the single-look color system")
+    if filters.get("auto_selected"):
+        bad.append("filter candidates cannot auto-select without shot evidence")
     bad.extend(validate_caption_system(plan.get("caption_system") or {}, duration))
     bad.extend(validate_shot_dynamics_system(plan.get("shot_dynamics_system") or {}, duration))
+    runtime = plan.get("programmatic_runtime") or {}
+    if runtime.get("schema") != "hao.motion-composition/v1":
+        bad.append("missing canonical programmatic composition schema")
+    if runtime.get("implementation") != "self_authored":
+        bad.append("programmatic runtime must be self-authored")
+    if runtime.get("scope") != "all_formats_all_domains":
+        bad.append("programmatic runtime must apply to every format and domain")
+    if runtime.get("third_party_video_frameworks") != "benchmark_only_not_runtime_dependencies":
+        bad.append("third-party video frameworks may only be benchmarks")
     bad.extend(_validate_budget_reference(
         plan.get("context_budget"), expected=PACKET_NAME,
         path_error="context packet must use stable current path",
@@ -587,6 +633,50 @@ def write_visual_plan(path: str, **kwargs) -> dict:
         "max_tokens": asset_plan["token_budget"]["max_tokens"],
         "cache_hit": asset_plan["runtime"]["cache_hit"],
     }
+    from composition_runtime import SCHEMA, compile_graph
+    fps = 30
+    total_frames = max(1, round(float(plan["duration"]) * fps))
+    tracks = [{
+        "id": "canvas", "component": "solid", "start_frame": 0,
+        "duration_frames": total_frames, "z": 0,
+        "props": {"color": "#00000000"},
+    }]
+    for index, event in enumerate(plan.get("events") or []):
+        start = max(0, min(total_frames - 1, round(float(event["t"]) * fps)))
+        length = max(1, round(float(event["duration"]) * fps))
+        length = min(length, total_frames - start)
+        tracks.append({
+            "id": f"event-{index:03d}", "component": "component_scene",
+            "start_frame": start, "duration_frames": length,
+            "z": 10 + index,
+            "props": {
+                "role": event.get("type"), "card": event.get("card"),
+                "transition": event.get("transition"),
+                "domain": plan["domain"], "format": plan["format"],
+            },
+        })
+    composition = {
+        "schema": SCHEMA,
+        "id": f"{plan['domain']}-{plan['format']}-visual-plan",
+        "width": 1080 if plan["format"] == "short" else 1920,
+        "height": 1920 if plan["format"] == "short" else 1080,
+        "fps": fps, "duration_frames": total_frames,
+        "variables": {"domain": plan["domain"], "format": plan["format"]},
+        "tracks": tracks,
+    }
+    render_graph = compile_graph(composition, Path(output_dir))
+    composition_name = plan["programmatic_runtime"]["composition"]
+    graph_name = plan["programmatic_runtime"]["render_graph"]
+    Path(output_dir, composition_name).write_text(
+        json.dumps(composition, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    Path(output_dir, graph_name).write_text(
+        json.dumps(render_graph, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    plan["programmatic_runtime"].update({
+        "status": "GREEN", "fps": fps, "duration_frames": total_frames,
+        "track_count": len(tracks),
+        "composition_sha256": render_graph["composition_sha256"],
+        "render_graph_sha256": render_graph["render_graph_sha256"],
+    })
     errors = validate_visual_plan(plan)
     if errors:
         raise AssertionError("visual plan invalid after context routing: " + "; ".join(errors))
@@ -608,8 +698,15 @@ def _self_test() -> None:
     assert a["trend_system"]["dominant_signal"] == "connectioneering"
     assert a["high_information_system"]["status"] == "AWAITING_EVIDENCE"
     assert a["three_d_system"]["status"] == "DOWNGRADED"
+    assert a["programmatic_runtime"]["scope"] == "all_formats_all_domains"
+    assert a["programmatic_runtime"]["implementation"] == "self_authored"
     assert a["three_d_system"]["requested_route"] == "data_space"
+    assert a["shot_selection"]["status"] == "STYLE_CHOICE_REQUIRED"
     assert not validate_visual_plan(a)
+    selected_style = plan_visual_rhythm(28, caps, "auto", seed=7, shot_style="vlog")
+    assert selected_style["shot_selection"]["style_id"] == "vlog"
+    assert selected_style["shot_selection"]["status"] == "AWAITING_SHOT_EVIDENCE"
+    assert not validate_visual_plan(selected_style)
     assert infer_domain("拉麵只要 150 元") == "food"
     food = plan_visual_rhythm(28, [(0, 2, "傳統海鮮湯麵")], "food", seed=8)
     assert food["template_system"]["style"] == "food_heritage"
@@ -644,13 +741,16 @@ def _self_test() -> None:
             output, duration=24, captions=caps, genre="food", format="shorts",
             context_text="拉麵實測", seed="asset-hub",
         )
+        assert integrated["programmatic_runtime"]["status"] == "GREEN"
+        assert os.path.isfile(os.path.join(temp_dir, "current_composition.json"))
+        assert os.path.isfile(os.path.join(temp_dir, "current_render_graph.json"))
         assert integrated["asset_intelligence"]["plan"] == ASSET_PLAN_NAME
         assert os.path.isfile(os.path.join(temp_dir, ASSET_PLAN_NAME))
         assert os.path.isfile(os.path.join(temp_dir, PACKET_NAME))
         long_output = os.path.join(temp_dir, "long_visual_plan.json")
         long_integrated = write_visual_plan(
             long_output, duration=120,
-            captions=[{"start": 1, "end": 3, "text": "累積 270萬 瀏覽", "kind": "main"}],
+            captions=[{"start": 1, "end": 3, "text": "累積 12K PUBLIC_FIXTURE", "kind": "main"}],
             genre="ai", format="longform", context_text="AI 教學成果", seed="long-caption",
         )
         assert long_integrated["caption_system"]["emphasis_overlay_ass"] == \
@@ -664,13 +764,14 @@ if __name__ == "__main__":
     ap.add_argument("--duration", type=float, default=30.0)
     ap.add_argument("--genre", default="ai")
     ap.add_argument("--format", default="auto")
+    ap.add_argument("--shot-style", default="auto")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     _self_test()
-    plan = plan_visual_rhythm(args.duration, genre=args.genre, format=args.format, seed="cli")
+    plan = plan_visual_rhythm(args.duration, genre=args.genre, format=args.format, seed="cli", shot_style=args.shot_style)
     if args.out:
         write_visual_plan(args.out, duration=args.duration, genre=args.genre,
-                          format=args.format, seed="cli")
+                          format=args.format, seed="cli", shot_style=args.shot_style)
         print("visual plan ->", args.out)
     else:
         print(json.dumps(plan, ensure_ascii=False, indent=2))
