@@ -10,9 +10,11 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from project_paths import discover_project_root
+
 
 ROOT = Path(__file__).resolve().parent
-PROJECT_ROOT = ROOT.parents[2]
+PROJECT_ROOT = discover_project_root(ROOT, required=False) or ROOT.parent
 EVIDENCE_ROOT = ROOT / "knowledge" / "effect_evidence"
 
 
