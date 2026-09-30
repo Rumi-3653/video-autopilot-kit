@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -312,10 +311,6 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    try:  # cp950 終端印自由文字劇本欄位不炸（M102 家族）
-        sys.stdout.reconfigure(errors="replace")
-    except Exception:  # noqa: BLE001
-        pass
     args = parser().parse_args(argv)
     if args.command == "run" and not args.project and not args.topic:
         parser().error("run requires --topic for a new project or --project to resume one")

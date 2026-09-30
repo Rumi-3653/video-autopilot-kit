@@ -5,13 +5,7 @@ silent_vlog_maker.audit_report — Full markdown + JSON audit report writer.
 給用戶 review + 給 build script 當 ground truth。
 """
 import json
-import sys
 from pathlib import Path
-
-try:  # cp950 終端印 ✓ 與場景時間軸符號不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 from .audit import ClipAudit
 from .scene_audit import Scene

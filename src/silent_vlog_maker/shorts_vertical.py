@@ -21,11 +21,6 @@ import subprocess, os, re, shutil, json, sys, hashlib
 _AUTOPILOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _AUTOPILOT not in sys.path:
     sys.path.insert(0, _AUTOPILOT)
-
-try:  # cp950 終端印 ⚠/≥ 警告符號不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 import art_direction as art
 import editorial_templates as editorial
 from storage_lifecycle import atomic_publish

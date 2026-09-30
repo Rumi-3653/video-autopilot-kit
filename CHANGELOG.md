@@ -980,14 +980,6 @@ ffmpeg secondary".
 ### Changed
 - `README.md` / `README.en.md`: repo-structure table now lists `src/longform_maker/`.
 
-## [0.6.1] — 2026-07-06
-
-**M104 field lesson — Computer Use 首次實機煙霧測試通過（CapCut 8.9.1）。** 主路徑三層全驗證：
-
-1. **偵測層**：`paths.py` 自動偵測穿過 `User Data\Projects` → D:\ 的 junction，`DRAFTS_ROOT` 正確；CapCut 8.7 → 8.9.1 自動更新後 junction 不受影響。
-2. **草稿 I/O 層**：`draft_io.load_draft()` 對真實草稿（7 分鐘、83 段 video、8 effect、1920×1080）解析正常。
-3. **GUI 層**：Computer Use 可帶前景、可讀 UI、點擊有反應。**坑（已寫進 TROUBLESHOOTING）**：授權「CapCut」只授權到啟動器 `Apps\capcut.exe`，實際視窗由版本化行程（`Apps\8.9.1.3802\capcut.exe`）持有，截圖會整片遮罩 → 需再用確切行程名 `capcut.exe` 補授權一次。
-
 ## [0.6.0] — 2026-06-27
 
 **Pro audio chain + narration-speed timeline sync** (knowledge + technique; the biggest audio-quality jump in the kit so far). Motivated by "the editing sounds amateur" + "you talk too slow" feedback — the fix is the audio, not the picture.

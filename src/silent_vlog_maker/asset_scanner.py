@@ -19,11 +19,6 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-try:  # cp950 終端印 📦🎵 資產摘要 emoji 不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
-
 # Support both ``python -m silent_vlog_maker.asset_scanner`` and the health
 # runner's direct ``python asset_scanner.py`` invocation.
 _AUTOPILOT_DIR = Path(__file__).resolve().parent.parent

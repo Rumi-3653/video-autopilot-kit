@@ -1,14 +1,8 @@
 'Chronological and location-aware scene clustering for generic media sets.\n\nPUBLIC_FIXTURE: public documentation uses no maintainer trip history.'
 import math
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Optional
-
-try:  # cp950 終端印 📍 GPS 標記不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 from .audit import ClipAudit
 

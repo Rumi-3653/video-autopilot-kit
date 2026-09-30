@@ -8,14 +8,8 @@ project result, dated review, private route, transcript or preference evidence.
 PUBLIC_FIXTURE: calibrate with creator-owned media and retain the evidence receipt.
 """
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
-
-try:  # cp950 終端印 ✓/· 進度符號不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 
 # PUBLIC_FIXTURE: starter defaults require creator-owned calibration evidence.
@@ -76,7 +70,7 @@ def clean_screen_recording(
     r = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration",
          "-of", "csv=p=0", str(input_mp4)],
-        capture_output=True, encoding="utf-8", errors="replace"
+        capture_output=True, text=True
     )
     if r.returncode != 0 or not r.stdout.strip():
         raise RuntimeError(f"ffprobe 讀不到時長: {input_mp4}（檔案壞或非媒體檔）; stderr={r.stderr[-200:]}")
@@ -126,7 +120,7 @@ def clean_screen_recording(
         "-movflags", "+faststart",
         str(output_mp4),
     ]
-    result = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+    result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"clean_screen_recording failed: {result.stderr[-500:]}")
 
@@ -169,7 +163,7 @@ def clean_voice_pauses(
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
         str(output_voice),
     ]
-    result = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+    result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"clean_voice_pauses failed: {result.stderr[-500:]}")
     return output_voice
@@ -294,7 +288,7 @@ def normalize_broll_asset(
         action = "strip_only"
     cmd.append(str(tmp))
 
-    result = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
+    result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
         tmp.unlink(missing_ok=True)
         raise RuntimeError(f"normalize_broll_asset failed ({asset_path.name}): {result.stderr[-300:]}")

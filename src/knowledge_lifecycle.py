@@ -12,7 +12,6 @@ import json
 import math
 import os
 import re
-import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -377,10 +376,6 @@ def self_test() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    try:  # cp950 終端印自由文字 rule/evidence 不炸（M102 家族）
-        sys.stdout.reconfigure(errors="replace")
-    except Exception:  # noqa: BLE001
-        pass
     parser = argparse.ArgumentParser(description="Bounded learning memory")
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("audit")

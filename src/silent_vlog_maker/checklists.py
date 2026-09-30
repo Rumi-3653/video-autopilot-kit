@@ -7,13 +7,7 @@ project result, dated review, private route, transcript or preference evidence.
 
 PUBLIC_FIXTURE: calibrate with creator-owned media and retain the evidence receipt.
 """
-import sys
 from typing import Optional
-
-try:  # cp950 終端印 checklist emoji（🎬📋⚙️✅…）不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 
 # ─────────────────────────────────────────────────────────────────────

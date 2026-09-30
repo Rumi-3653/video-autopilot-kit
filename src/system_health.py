@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -199,12 +198,9 @@ def _run(label: str, relative: str, args: tuple[str, ...]) -> dict:
     if not path.is_file():
         return {"id": label, "status": "RED", "detail": "missing " + relative}
     try:
-        # 子行程 stdout 走 pipe 時 Windows 預設 cp950，強制 UTF-8
-        # 讓 encoding="utf-8" 的解碼對得上（否則中文 tail 全變 U+FFFD）
         result = subprocess.run(
             [PYTHON, str(path), *args], cwd=ROOT, capture_output=True,
             text=True, encoding="utf-8", errors="replace", timeout=420,
-            env={**os.environ, "PYTHONUTF8": "1"},
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return {"id": label, "status": "RED", "detail": str(exc)}
@@ -225,7 +221,6 @@ def audit(*, quick: bool = False) -> dict:
     compile_result = subprocess.run(
         [PYTHON, "-m", "compileall", "-q", "src", "scripts"], cwd=ROOT,
         capture_output=True, text=True, encoding="utf-8", errors="replace",
-        env={**os.environ, "PYTHONUTF8": "1"},
     )
     checks.append({"id": "compileall", "status": "GREEN" if compile_result.returncode == 0 else "RED",
                    "detail": (compile_result.stderr or "compiled").strip()[-180:]})
@@ -240,10 +235,6 @@ def audit(*, quick: bool = False) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    try:  # cp950 終端印子行程 tail（可能含 U+FFFD）不炸（M102 家族）
-        sys.stdout.reconfigure(errors="replace")
-    except Exception:  # noqa: BLE001
-        pass
     parser = argparse.ArgumentParser()
     parser.add_argument("--quick", action="store_true")
     parser.add_argument("--json", action="store_true")

@@ -238,8 +238,7 @@ def run_verify_steps(
             # M82 — no extended silence at tail (> 5s = ship blocker)
             r = _sp.run(["ffmpeg", "-i", mp4_path, "-af",
                          "silencedetect=noise=-30dB:d=5", "-f", "null", "-"],
-                        capture_output=True, encoding="utf-8", errors="replace",
-                        timeout=60)
+                        capture_output=True, text=True, timeout=60)
             silence_lines = [l for l in r.stderr.splitlines() if "silence_" in l]
             # Find any silence whose duration > 8 seconds (allow 6s outro card)
             big_tail_silence = False

@@ -55,7 +55,6 @@ def evaluate(cleanup: Path | None = None) -> dict:
         cwd=HERE.parent, capture_output=True, text=True, encoding="utf-8", errors="replace",
         env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         timeout=180, check=False,
-        env={**os.environ, "PYTHONUTF8": "1"},  # 子行程 pipe 預設 cp950，讓 utf-8 解碼對得上
     )
     if completed.returncode not in (0, 1):
         return {
@@ -99,10 +98,6 @@ def self_test(*, require_evaluator: bool = False) -> None:
 
 
 def main() -> int:
-    try:  # cp950 終端印子行程回聲（可能含 U+FFFD）不炸（M102 家族）
-        sys.stdout.reconfigure(errors="replace")
-    except Exception:  # noqa: BLE001
-        pass
     parser = argparse.ArgumentParser(description="Calibrated architecture gate")
     parser.add_argument("command", choices=("audit", "selftest"), nargs="?", default="audit")
     parser.add_argument("--output")

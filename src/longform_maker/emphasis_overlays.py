@@ -98,12 +98,12 @@ def _self_test():
             "ffmpeg", "-v", "error", "-y", "-f", "lavfi",
             "-i", "color=c=0x173F8F:s=1920x1080:r=30:d=4",
             "-c:v", "libx264", "-pix_fmt", "yuv420p", video,
-        ], capture_output=True, encoding="utf-8", errors="replace")
+        ], capture_output=True, text=True)
         assert made.returncode == 0, made.stderr[-300:]
         burned = subprocess.run([
             "ffmpeg", "-v", "error", "-i", "src.mp4", "-vf", "ass=impact.ass",
             "-frames:v", "30", "-f", "null", "-",
-        ], cwd=temp_dir, capture_output=True, encoding="utf-8", errors="replace")
+        ], cwd=temp_dir, capture_output=True, text=True)
         assert burned.returncode == 0, burned.stderr[-300:]
     print("longform emphasis overlay self-test OK")
 

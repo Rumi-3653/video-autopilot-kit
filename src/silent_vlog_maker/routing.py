@@ -10,16 +10,10 @@ silent_vlog_maker.routing — Content type + layout 自動偵測 (2026-05-24 v1;
 
 決策邏輯基於 R1 v2 audit (audit.py) 11 維度結果。Mass production 第一步。
 """
-import sys
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
-
-try:  # cp950 終端印 routing emoji（🛣️📐📊…）不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 from asset_registry import recommend_bgm_scene
 from project_paths import asset_path

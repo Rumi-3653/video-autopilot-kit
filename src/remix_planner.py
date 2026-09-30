@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import re
-import sys
 import tempfile
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -117,10 +116,6 @@ def _selftest() -> None:
 
 
 def main(argv:list[str]|None=None)->int:
-    try:  # cp950 終端印 publish 包自由文字標題不炸（M102 家族）
-        sys.stdout.reconfigure(errors="replace")
-    except Exception:  # noqa: BLE001
-        pass
     ap=argparse.ArgumentParser(); sub=ap.add_subparsers(dest="cmd",required=True); sub.add_parser("selftest"); sub.add_parser("discover"); cr=sub.add_parser("create"); cr.add_argument("--limit",type=int,default=5)
     args=ap.parse_args(argv)
     if args.cmd=="selftest": _selftest(); return 0

@@ -1,16 +1,10 @@
 'Pre-flight source audit for capture metadata, camera, audio and timing.\n\nPUBLIC_FIXTURE: examples are creator-neutral and synthetic.'
 import re
 import subprocess
-import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
-
-try:  # cp950 終端印 audit 報告 emoji（⚠️✅📱📍…）不炸（M102 家族）
-    sys.stdout.reconfigure(errors="replace")
-except Exception:  # noqa: BLE001
-    pass
 
 
 # ─────────────────────────────────────────────────────────────────────
