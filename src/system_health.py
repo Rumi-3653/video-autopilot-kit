@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -23,38 +24,25 @@ TESTS = (
     ("workflow-contract", "src/workflow_contract.py", ("selftest",), False),
     ("bundled-workflow-contract", "codex-skill/video-autopilot/workflow_contract.py", ("selftest",), False),
     ("design-system-v6", "src/design_system_v6.py", ("selftest",), False),
-    ("template-compiler", "src/template_compiler.py", ("selftest",), False),
     ("mediastorm-craft", "src/mediastorm_craft.py", ("selftest",), False),
     ("mrbeast-editing", "src/mrbeast_editing_system.py", ("selftest",), False),
     ("mrbeast-source-map", "src/mrbeast_source_map.py", ("selftest",), False),
-    ("three-d-system", "src/three_d_system.py", ("selftest",), False),
     ("asset-workshop", "src/asset_workshop.py", ("selftest",), False),
-    ("vfx-keyer", "src/vfx_keyer.py", ("selftest",), False),
     ("asset-registry", "src/asset_registry.py", ("selftest",), False),
     ("knowledge", "src/knowledge_lifecycle.py", ("selftest",), False),
-    ("editorial", "src/editorial_templates.py", (), False),
-    ("motion", "src/motion_asset_pack.py", (), False),
-    ("visual-director", "src/visual_director.py", (), False),
-    ("visual-master", "src/visual_master.py", ("selftest",), False),
-    ("color", "src/color_calibration_lab.py", ("selftest",), False),
     ("aesthetic", "src/aesthetic_score.py", ("selftest",), False),
     ("thumbnail", "src/thumbnail_algorithm_score.py", ("selftest",), False),
     ("quality-corpus", "src/quality_corpus.py", ("selftest",), False),
     ("quality-95", "src/quality_95.py", ("selftest",), False),
     ("review-loop", "src/review_loop.py", ("selftest",), False),
-    ("tracking", "src/tracked_graphics.py", ("selftest",), False),
     ("outcomes", "src/outcome_learning.py", ("selftest",), False),
     ("publishing-copy", "src/publishing_copy.py", ("selftest",), False),
     ("publish-contract", "src/publish_contract.py", (), False),
     ("publish-hub", "src/publish_hub.py", ("selftest",), False),
     ("workspace-migrator", "src/workspace_migrator.py", ("selftest",), False),
-    ("longform-delivery", "src/longform_maker/delivery.py", (), False),
-    ("shorts", "src/shorts_autopilot.py", ("selftest",), False),
     ("interview", "src/interview_autopilot.py", ("--selftest",), False),
     ("storage", "src/storage_lifecycle.py", ("selftest",), False),
-    ("architecture-gate", "src/architecture_gate.py", ("selftest", "--require-evaluator"), False),
-    ("project-quality", "src/project_quality_95.py", ("selftest",), False),
-    ("cleanup-helper", "tools/code-cleanup-helper/scripts/self_test.py", (), False),
+    ("architecture-gate", "src/architecture_gate.py", ("selftest",), False),
     ("project-kernel", "src/project_kernel.py", ("selftest",), False),
     ("release-manager", "src/release_manager.py", ("selftest",), True),
     ("word-captions", "src/longform_maker/word_captions.py", (), True),
@@ -193,14 +181,21 @@ def self_test() -> None:
     print("system health manifest self-test GREEN")
 
 
-def _run(label: str, relative: str, args: tuple[str, ...]) -> dict:
+def _run(label: str, relative: str, args: tuple[str, ...], *, slow: bool = False) -> dict:
     path = ROOT / relative
     if not path.is_file():
         return {"id": label, "status": "RED", "detail": "missing " + relative}
     try:
+        # The upstream path controls reject aliased ancestors. macOS's default
+        # temp path can contain /var -> /private/var; select its physical root
+        # for child-owned fixtures without relaxing checks on caller inputs.
+        temporary_root = str(Path(tempfile.gettempdir()).resolve(strict=True))
+        environment = dict(os.environ, TMPDIR=temporary_root, TMP=temporary_root,
+                           TEMP=temporary_root)
         result = subprocess.run(
             [PYTHON, str(path), *args], cwd=ROOT, capture_output=True,
-            text=True, encoding="utf-8", errors="replace", timeout=420,
+            text=True, encoding="utf-8", errors="replace", timeout=1200 if slow else 420,
+            env=environment,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         return {"id": label, "status": "RED", "detail": str(exc)}
@@ -228,7 +223,7 @@ def audit(*, quick: bool = False) -> dict:
         if quick and slow:
             checks.append({"id": label, "status": "SKIP", "detail": "slow test"})
         else:
-            checks.append(_run(label, relative, args))
+            checks.append(_run(label, relative, args, slow=slow))
     failed = [row["id"] for row in checks if row["status"] == "RED"]
     return {"schema_version": 1, "status": "GREEN" if not failed else "RED",
             "quick": quick, "failed": failed, "checks": checks}

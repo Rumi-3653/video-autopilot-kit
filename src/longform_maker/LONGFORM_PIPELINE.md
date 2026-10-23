@@ -5,10 +5,14 @@
 
 ## 1. Control contract
 
-Bind approved sources and transcript cues, compile an edit plan, audit it, apply
-once, render to a candidate, run delivery QA, atomically publish `current.mp4`,
-then require a human review receipt.  A media helper may implement a command but
-must not bypass the plan/receipt chain.
+Use the sole Editkin v4 workflow (controller revision 6). Bind actual sources
+and transcript cues, audit the plan, apply once, render a candidate and run
+complete delivery QA and the creator-bound visual review. Explicit creator
+authority permits artifact-bound agent reference comparison; it never records
+human approval. Retired direct-build pipelines cannot register a new current
+film. Only the same verified artifact can enter the publishing hub as ready;
+technical GREEN/PASS alone is insufficient. Shared media helpers remain tools
+inside the audited plan and receipt chain.
 
 ## 2. Reusable stages
 
@@ -16,11 +20,10 @@ must not bypass the plan/receipt chain.
    to this video's actual sources, and mark missing proof `ASSET_REQUIRED`.
    `script_gate.py` then checks hook, structure, audience language and rhythm;
    its PASS is not a voice or editorial-quality certificate.
-2. `audio_chain.py` trims, aligns, mixes and verifies full-duration coverage.
-3. `word_captions.py` builds semantic caption groups from approved word timing.
-4. `visual_director.py` and `video_handlers.py` bind evidence to visual beats.
-5. `proof_stage.py` presents approved evidence without inventing results.
-6. `delivery.py` registers only the current, QA-bound artifact in Publish Hub.
+2. `word_captions.py` builds semantic caption groups from approved word timing.
+3. Audio, visual beats, motion, templates and proof presentation are compiled
+   into the audited Editkin v4 plan; Editkin renders them without inventing results.
+4. Only the current, QA-bound artifact registers in Publish Hub.
 
 ## 3. Project inputs
 

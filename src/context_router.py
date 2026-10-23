@@ -4,6 +4,8 @@
 The router is a budget boundary, not an aesthetic decision engine.  Hard rules
 stay in code; creative choices stay in the visual director.  Full research is
 only an escalation source when the compact card cannot resolve an exception.
+
+PUBLIC_FIXTURE: routes target only references shipped with this kit.
 """
 from __future__ import annotations
 
@@ -17,6 +19,11 @@ import tempfile
 from pathlib import Path
 
 from domain_taxonomy import SUPPORTED_DOMAINS, infer_domain
+from review_policy import normalize_review_policy, policy_sha256
+
+from context_budget import (
+    estimate_tokens,
+)
 
 try:
     from knowledge_lifecycle import select_rules
@@ -46,7 +53,7 @@ MODE_CARDS = {
 
 FORMAT_CARDS = {
     "shorts": "9:16；前 1 秒先兌現結果，單一主線，高密度但需留 payoff 呼吸；不得由 16:9 中央裁切。",
-    "longform": "16:9；用章節、能量波、J/L cut 與鏡頭組句維持長程留存，不把 Shorts 節拍重複貼滿全片。",
+    "longform": "16:9；以已驗證的長片模板為基準：創作者連續口白、概念全幅 Motion、真操作／證據、半透明黑底白字幕與低 BGM；節奏依題材。",
     "vlog": "真實時間、地點與現場聲優先；以移動、行動和觀察串場，不替未知食物／歷史編事實。",
     "interview": "No-Face Documentary：最強一句＋真 proof 冷開；H/G 形狀＋文字辨識講者，以操作、手部／環境、文件與圖解承載畫面。禁人物臉、AI 頭像、剪影、reaction face；純波形滿版不超過 3 秒。",
 }
@@ -74,9 +81,9 @@ DOMAIN_CARDS = {
 
 REFERENCE_ROUTES = {
     "shorts": ("shorts-mastery-2026.md", "competitor-vertical-teardown-2026.md"),
-    "longform": ("hao-teaching-longform-method.md", "script-retention-2026.md"),
+    "longform": ("script-retention-2026.md",),
     "vlog": ("genre-editing-craft-2026.md", "cinematic-wave-and-domain-grammar-2026.md"),
-    "interview": ("../../interview-show/references/format-bible.md", "script-retention-2026.md"),
+    "interview": ("script-retention-2026.md",),
 }
 
 TOPIC_ROUTES = (
@@ -89,6 +96,7 @@ TOPIC_ROUTES = (
     (r"斜角閃|遮罩高光|物件高光|mask.?sheen|車子|陀螺", "three-d-and-subject-fx.md"),
     (r"設計系統|美感|排版|參考圖|視覺風格", "design-reference-dna-v6.md"),
     (r"Mr\.?\s*Beast|挑戰紀錄|價值階梯|資訊能量", "mrbeast-and-yingshi-benchmark.md"),
+    (r"2D\s*(?:[+＋/、×&]|與|和|結合|混合|融合)\s*3D|3D\s*(?:[+＋/、×&]|與|和|結合|混合|融合)\s*2D|(?:hybrid|混合).{0,24}(?:motion|動態海報)|(?:motion|動態海報).{0,24}(?:hybrid|混合)|(?:cobalt|鈷藍).{0,24}(?:motion|動態海報)|實驗字體.{0,16}(?:motion|動態)", "editorial-hybrid-motion.md"),
 )
 
 HARD_GUARDRAILS = (
@@ -101,12 +109,6 @@ HARD_GUARDRAILS = (
 )
 
 
-def estimate_tokens(value) -> int:
-    """Conservative local estimate for mixed Traditional Chinese and JSON."""
-    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-    cjk = len(re.findall(r"[\u3400-\u9fff\uf900-\ufaff]", text))
-    other = len(text) - cjk
-    return cjk + math.ceil(max(0, other) / 4)
 
 
 def _path_label(path: Path) -> str:
@@ -135,7 +137,9 @@ def _all_reference_cost() -> dict:
 
 
 def build_context_packet(mode: str = "build", format: str = "shorts", domain: str = "general",
-                         topic: str = "", max_tokens: int | None = None) -> dict:
+                         topic: str = "", max_tokens: int | None = None, review_policy: dict | None = None,
+                         longform_planning: dict | None = None) -> dict:
+    policy = normalize_review_policy(review_policy)
     mode = mode if mode in MODE_CARDS else "build"
     format = format if format in FORMAT_CARDS else "shorts"
     domain = infer_domain(topic, domain, SUPPORTED_DOMAINS)
@@ -156,12 +160,12 @@ def build_context_packet(mode: str = "build", format: str = "shorts", domain: st
     # characters are enough and preserve headroom for pinned safety rules.
     topic_limit = 160 if mode in {"learn", "plan"} else 64
     packet = {
-        "schema_version": 1,
+        "schema_version": 2,
         "route": {"mode": mode, "format": format, "domain": domain,
                   "topic": str(topic or "")[:topic_limit]},
-        "instruction": "只讀這個 packet 執行；遇到列出的 escalation trigger 才加讀一份 source。",
+        "instruction": "依 packet 執行；升級時先讀一份 source。",
         "mode_card": MODE_CARDS[mode],
-        "format_card": FORMAT_CARDS[format],
+        "format_card": "沿用已驗證內容／畫幅；只記可核對成效，禁止改片。" if mode == "outcome" else FORMAT_CARDS[format],
         "domain_card": DOMAIN_CARDS[domain],
         "knowledge_card": knowledge_card,
         "hard_guardrails": list(HARD_GUARDRAILS),
@@ -171,24 +175,39 @@ def build_context_packet(mode: str = "build", format: str = "shorts", domain: st
         },
         "quality_95": {
             "target": 95,
-            "rule": "已知負面案例可機械封鎖；審美必須由 Hao 完成時間碼審片才可認證，裝置不限。",
+            "review_mode": policy["mode"],
+            "policy_sha256_12": policy_sha256(policy)[:12],
+            "rule": "授權審查者驗完整成片；技術≠美術；agent≠人審。",
             "artifacts": ["_qa/QUALITY_95.json", "_review/review.html"],
         },
         "escalation": {
             "triggers": ["規則衝突", "新題材沒有 domain card", "QA 連續失敗", "使用者要求深度研究／學習"],
             "read_at_most_one_first": True,
             "sources": [_path_label(p) for p in route_paths],
-            "full_canon_last_resort": _path_label(REFS / "meta-lessons-canon.md"),
+            "full_canon_last_resort": _path_label(REFS / "craft-index.md"),
         },
         "source_fingerprints": [_fingerprint(p) for p in route_paths],
         "budget": {"max_tokens": max_tokens},
     }
+    if longform_planning is not None:
+        if format != "longform" or not isinstance(longform_planning, dict) or set(longform_planning) != {"bindingPath", "sha256", "templateId", "sceneCount"}:
+            raise ValueError("Longform planning requires an exact verified longform reference")
+        packet["longform_planning"] = longform_planning
     selected_rules = len(packet["knowledge_card"])
+    packet["budget"]["estimated_tokens"] = 0
+    packet["budget"]["within_budget"] = True
     # 不讓新增記憶把固定 packet 撐爆；依排序只從尾端移除全域低優先規則，
     # 任務精確 scoped memory 位於前端，因此不會再次「明明 pinned 卻載不到」。
     while True:
         packet["budget"]["knowledge_rules_selected"] = len(packet["knowledge_card"])
         packet["budget"]["knowledge_rules_trimmed"] = selected_rules - len(packet["knowledge_card"])
+        # The budget is part of the saved packet. Include its own decimal
+        # count and status fields before deciding whether to trim a rule.
+        for _ in range(4):
+            measured = estimate_tokens(packet)
+            if packet["budget"]["estimated_tokens"] == measured:
+                break
+            packet["budget"]["estimated_tokens"] = measured
         if estimate_tokens(packet) <= max_tokens or not packet["knowledge_card"]:
             break
         packet["knowledge_card"].pop()
@@ -200,7 +219,17 @@ def build_context_packet(mode: str = "build", format: str = "shorts", domain: st
 
 
 def write_context_packet(output_dir: str | os.PathLike, **kwargs) -> dict:
+    from project_paths import discover_project_root
+    from review_policy import load_creator_review_policy
     target_dir = Path(output_dir).resolve()
+    planning_path = kwargs.pop("longform_planning_path", None)
+    planning_workspace = kwargs.pop("planning_workspace", None)
+    policy_workspace = Path(planning_workspace).resolve() if planning_workspace is not None else discover_project_root(target_dir)
+    kwargs["review_policy"] = load_creator_review_policy(policy_workspace, kwargs.get("review_policy"))
+    if planning_path is not None:
+        from longform_planning_contract import compact_reference
+        planning_workspace = policy_workspace
+        kwargs["longform_planning"] = compact_reference(planning_workspace, planning_path, policy=kwargs["review_policy"])
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / PACKET_NAME
     packet = build_context_packet(**kwargs)
@@ -261,12 +290,16 @@ def main() -> int:
     route.add_argument("--max-tokens", type=int, default=None,
                        help="override the mode-specific token ceiling")
     route.add_argument("--output-dir", default=str(ROOT / "_runtime"))
+    route.add_argument("--review-policy", type=Path, help="Explicit creator review policy JSON; default human")
+    route.add_argument("--longform-planning", help="Current source-bound storyboard binding; planning evidence only")
     sub.add_parser("audit")
     sub.add_parser("selftest")
     args = parser.parse_args()
     if args.command == "route":
         result = write_context_packet(args.output_dir, mode=args.mode, format=args.format,
-                                      domain=args.domain, topic=args.topic, max_tokens=args.max_tokens)
+                                      domain=args.domain, topic=args.topic, max_tokens=args.max_tokens,
+                                      review_policy=json.loads(args.review_policy.read_text(encoding="utf-8")) if args.review_policy else None,
+                                      longform_planning_path=args.longform_planning)
     elif args.command == "audit":
         result = audit()
     else:
